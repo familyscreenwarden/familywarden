@@ -68,12 +68,15 @@ internal sealed class KidWorker
     private string? _browseDone;
     private readonly List<AppInstaller.Result> _installResults = new();
     private bool _fast;
+    // Remote desktop: runs the screen-sharing helper while a parent has a session open (windows/REMOTE.md).
+    private readonly RemoteDesktop _remote;
 
     public KidWorker(Config cfg, KidLink link, Shared shared)
     {
         _cfg = cfg;
         _link = link;
         _shared = shared;
+        _remote = new RemoteDesktop(link.WindowsUser);
         _engine = new Engine(StateStore.Load(link.StateFile));
         // A saved bedtime shutdown countdown (an older state file) is dropped: bedtime is a good-night screen, not a shutdown.
         if (_engine.State.ShutdownId == "bedtime") { _engine.State.ShutdownAt = null; _engine.State.ShutdownId = null; }
@@ -92,6 +95,9 @@ internal sealed class KidWorker
 
     public void SaveState() { lock (_gate) StateStore.Save(_link.StateFile, _engine.State); }
 
+    /// <summary>Ends any live remote-desktop session (the service is stopping or the PC is shutting down).</summary>
+    public void StopRemote() => _remote.Stop();
+
     private (bool BlockAll, IReadOnlyList<SiteRule> Sites, TimeSpan Now) ProxyRules()
     {
         lock (_gate)
@@ -109,6 +115,8 @@ internal sealed class KidWorker
     {
         var session = Sessions.Find(_link.WindowsUser, out var signedIn);
         _kidSession = session?.Id;
+        // End any remote session if the kid has signed out or switched away (the helper needs the live desktop).
+        _remote.OnSession(_kidSession);
         // Say once (and again when it changes) whether the kid's account is signed in, so the log shows a name mismatch.
         var seen = session != null ? $"found:{session.Id}" : "missing:" + string.Join(",", signedIn);
         if (seen != _lastSeen)
@@ -352,6 +360,8 @@ internal sealed class KidWorker
     private void HandleRequests(Snapshot snap)
     {
         _fast = snap.FastSync;
+        // Remote desktop: start the helper when a parent has opened a session, ignoring a SessionId already running.
+        _remote.Apply(snap.Remote, _kidSession);
         if (snap.Browse is { } b && b.Id != _browseDone)
         {
             _browseDone = b.Id;
@@ -509,7 +519,9 @@ internal sealed class KidWorker
                 if (r.IdleSeconds is { } idle) _uiIdle = idle;
                 _foreground = r.Foreground;
                 if (r.WindowPids != null) { _windowPids = new HashSet<int>(r.WindowPids); _windowPidsAt = DateTime.UtcNow; }
-                lock (_gate) return new PipeReply { Ok = true, Status = _engine.Status(MonoNow(), _offline) };
+                // Remote is true whenever the helper is live, so the kid's session always shows the quiet indicator;
+                // there is no setting, env var or registry value that can change this (REMOTE.md §3).
+                lock (_gate) return new PipeReply { Ok = true, Status = _engine.Status(MonoNow(), _offline), Remote = _remote.Active };
 
             case "note":
                 if (!string.IsNullOrWhiteSpace(r.Text)) Log.Write($"{_link.WindowsUser}: {r.Text[..Math.Min(r.Text.Length, 300)]}");

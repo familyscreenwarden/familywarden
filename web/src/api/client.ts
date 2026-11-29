@@ -1,7 +1,7 @@
 import type {
   Account, AndroidApp, Apk, AppPatch, Billing, ChatMessage, ChatThread, Chore, ChoreApproval, ChoreInput, ContactInput, Dashboard, Device, Kid, KidDetail,
   KidMedia, KidPatch, KidPhone, KidRequest, KidTexts, LauncherLook, NewApp, PairingCode, PhoneRules, PhoneText, Platform, Report, SetupQr,
-  TimeCode, UnlockCode, WifiInput,
+  TimeCode, UnlockCode, WifiInput, RemoteStart, RemoteStatus,
   FamilyMap, KidSafety, KidTrail, LevelId, LocationSettings, MapPlace, TextingWho, WebPatch,
   BrowseAnswer, KidPc, PcCategory, PcFolder, PcRules, PcSetupCode, WindowsApp,
 } from './types';
@@ -180,6 +180,12 @@ export function createApi(fetchFn: FetchLike, hooks: ApiHooks = {}) {
     browsePc: (dId: string, path: string) => post<{ id: string }>(`/api/devices/${id(dId)}/browse`, { path }),
     browseAnswer: (dId: string, reqId: string) => get<BrowseAnswer>(`/api/devices/${id(dId)}/browse/${id(reqId)}`),
 
+    // Remote desktop: the guardian attestation, then starting / ending / switching a session (windows/REMOTE.md).
+    attestGuardian: () => post<{ account: Account }>('/api/account/attest'),
+    startRemote: (dId: string, mode: 'view' | 'control') => post<RemoteStart>(`/api/devices/${id(dId)}/remote`, { mode }),
+    remoteStatus: (sid: string) => get<RemoteStatus>(`/api/remote/${id(sid)}`),
+    endRemote: (sid: string) => post<{ ok: true }>(`/api/remote/${id(sid)}/end`),
+    setRemoteMode: (sid: string, mode: 'view' | 'control') => post<{ ok: true; mode: string }>(`/api/remote/${id(sid)}/mode`, { mode }),
 
     // Levels and safe browsing.
     kidSafety: (kidId: string) => get<KidSafety>(`/api/kids/${id(kidId)}/safety`),

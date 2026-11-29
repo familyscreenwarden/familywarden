@@ -62,6 +62,7 @@ import { allowedHosts, cleanHost, webFor } from './levels';
 import { locationExtras, locationRoutes } from './location';
 import { mediaRoutes } from './media';
 import { lockdownJson, notePcSync, pcSyncExtras } from './pc';
+import type { RemoteHub } from '../remote';
 import { localTime, type RuleKid } from '../rules';
 import {
   loadKidStates,
@@ -194,7 +195,7 @@ export async function deviceAuth(pool: Ctx['pool'], req: Request): Promise<Auth>
   return { device, account };
 }
 
-export function compatRoutes(ctx: Ctx): CompatRouters {
+export function compatRoutes(ctx: Ctx, remoteHub?: RemoteHub): CompatRouters {
   const pool = ctx.pool;
   const warden = Router();
   const android = Router();
@@ -653,6 +654,13 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
       answer.browse = pc.extras.browse;
       answer.installs = pc.extras.installs;
       answer.update = windowsUpdate(pc.release);
+      // Remote desktop (windows/REMOTE.md): when a parent has started a session, tell the PC to run the helper.
+      // showIndicator is always true and cannot be switched off.
+      const remote = remoteHub?.pendingStart(device.id) ?? null;
+      answer.remote = remote
+        ? { sessionId: remote.sessionId, url: remote.url, token: remote.token, mode: remote.mode, showIndicator: true }
+        : null;
+      if (remote || remoteHub?.deviceWaiting(device.id)) answer.fastSync = true;
     }
     return answer;
   }

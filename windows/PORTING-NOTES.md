@@ -120,6 +120,37 @@ and self-update.
   asked for without the variable and the secret (the source only warned). The workflow also triggers on
   `launcher/**`, checks the two pages, and checks that the launcher and the wizard's fonts landed in the build.
 
+## Remote desktop (stage two)
+
+Added after the port: a parent can view/control a kid's PC from the console. The server half (WSS relay, viewer,
+session model, guardian gate) was built separately; this folder got the PC half. The contract is in `REMOTE.md`.
+
+- **Reused helper, pinned and built in CI.** The screen-capture/input helper is the owner's own **Apex RMM agent**
+  (`cmd/apex-agent`, root module), not vendored here. `.github/workflows/windows.yml` checks out
+  `hardynetworks/apex-rmm` at the pinned commit **`241a48357fc149571be7dde2af24a27696a42b5f`** (branch `main`),
+  builds `./cmd/apex-agent` for windows/amd64 (CGO off; capture/injection use lazy system DLLs + `purego`) into
+  `out\ScreenWardenRemoteHelper.exe`, and the installer bundles everything in `out\`. **Correction to an earlier
+  draft of REMOTE.md:** it said to build `apex-rmm/desktop` via `desktop/build.ps1` — that module is Apex's WebView2
+  *dashboard viewer*, which does not capture the screen, so it was not used. The helper's entry point is
+  `apex-agent desktop --url … --session … --token …` → `internal/agent/desktop.Run`. Cross-repo checkout needs a
+  `APEX_RMM_TOKEN` secret (read access to the Apex repo); it falls back to the workflow token.
+- **Service changes (C#).** `Snapshot.Remote` (a `RemoteStart`: `sessionId/url/token/mode/showIndicator`, camelCase,
+  matching the server's `remote` object) parses the new sync field in `WardenApi`/`Models`. A new `RemoteDesktop`
+  class per `KidWorker` launches the helper for a new `sessionId` (ignoring one already running — the dedupe key),
+  in the kid's interactive session via the new `Sessions.LaunchInSession` (the `winsta0\default` / user-token path
+  that `Sessions.LaunchUi` already uses), passing the relay URL, token and mode. It watches the process; the session
+  ends when the helper exits or the kid signs out, and it is stopped on service stop. One helper per PC.
+- **Non-defeatable indicator.** `PipeReply.Remote` tells the kid's `ScreenWardenUi.exe` that a session is live; the
+  tray gets a second shield icon for the whole session plus a start toast ("A parent connected to this PC") in the
+  Warden dark style (`NoticeForm`). It is driven only by the live helper via the service's status reply — no setting,
+  env var, config or registry is read in that path — so there is no off switch. The service relaunches the UI if the
+  kid kills it, and the indicator reappears on the next poll.
+- **Mode.** The helper takes only url/session/token (no mode flag); `view` vs `control` is enforced by the server
+  relay. `mode` is carried through to the service for logging and so the indicator can reflect it (the indicator
+  shows in both modes per REMOTE.md §4).
+- **Not done here.** Capturing the UAC secure desktop / lock screen (Apex runs the helper as SYSTEM in the session
+  for that; here it runs as the kid). Nothing was compiled or run — see "Not checked" additions below.
+
 ## The look
 
 - **Native windows** (`Theme.cs`): background `#04060f`, cards `#080c22` with a 1-pixel `#141b3f` line, text

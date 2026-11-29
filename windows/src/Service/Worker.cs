@@ -74,7 +74,7 @@ internal sealed class Worker : BackgroundService
                 foreach (var k in _kids) k.SaveState();
             }
         }
-        foreach (var k in _kids) k.SaveState();
+        foreach (var k in _kids) { k.SaveState(); k.StopRemote(); }
     }
 
     /// <summary>Launcher extras for each kid, and updates (only while nobody uses the PC).</summary>

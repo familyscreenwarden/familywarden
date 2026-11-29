@@ -581,4 +581,34 @@ export const migrations: Migration[] = [
       CREATE INDEX family_chat_thread_idx ON family_chat (account_id, to_kid, created_at DESC);
     `,
   },
+  {
+    // Remote desktop (windows/REMOTE.md): a signed-in parent viewing or controlling a kid's Windows PC through
+    // the server relay. The helper the PC runs is Apex's desktop helper; the server speaks Apex's wire protocol.
+    id: '008_remote_desktop',
+    sql: `
+      -- The one-line guardian attestation: a parent confirms they are the parent/guardian of the people whose
+      -- devices they manage and have told them. Remote desktop is blocked until this is set.
+      ALTER TABLE accounts ADD COLUMN guardian_attested_at timestamptz;
+
+      -- One remote-desktop session: who started it, which PC (device) and kid, the mode, and how it ended.
+      -- token_hash is the sha256 of the single-use secret the kid's PC uses to join the relay (host socket).
+      CREATE TABLE remote_sessions (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        device_id uuid NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        kid_id uuid NOT NULL REFERENCES kids(id) ON DELETE CASCADE,
+        started_by text NOT NULL,
+        mode text NOT NULL CHECK (mode IN ('view','control')),
+        token_hash text NOT NULL,
+        host_connected_at timestamptz,
+        started_at timestamptz NOT NULL DEFAULT now(),
+        ended_at timestamptz,
+        ended_reason text,
+        bytes_to_viewer bigint NOT NULL DEFAULT 0,
+        bytes_to_host bigint NOT NULL DEFAULT 0
+      );
+      CREATE INDEX remote_sessions_account_idx ON remote_sessions (account_id, started_at DESC);
+      CREATE INDEX remote_sessions_device_idx ON remote_sessions (device_id, started_at DESC);
+    `,
+  },
 ];

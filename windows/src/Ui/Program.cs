@@ -32,6 +32,10 @@ internal static class Program
 internal sealed class Tray : ApplicationContext
 {
     private readonly NotifyIcon _icon = new();
+    // The quiet remote-desktop indicator: its own tray icon while a parent is connected. It is driven only by the
+    // service's status reply (the live helper), never by any setting, so there is no way to switch it off (REMOTE.md §3).
+    private readonly NotifyIcon _remoteIcon = new();
+    private bool _remoteOn;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
     private readonly ToolStripMenuItem _left = new("…") { Enabled = false };
     private readonly List<LockForm> _locks = new();
@@ -72,8 +76,29 @@ internal sealed class Tray : ApplicationContext
         _icon.ContextMenuStrip = menu;
         _icon.Visible = true;
         _icon.DoubleClick += (_, _) => OpenCodeDialog();
+        // The remote-session indicator (hidden until a parent connects). Same Warden shield; its own tooltip.
+        _remoteIcon.Icon = Theme.AppIcon() ?? SystemIcons.Shield;
+        _remoteIcon.Text = "A parent is connected to this PC · Screen Warden";
+        _remoteIcon.Visible = false;
         _timer.Tick += async (_, _) => await Poll();
         _timer.Start();
+    }
+
+    /// <summary>Shows or hides the quiet indicator: a tray icon for the whole session and a start toast. There is no
+    /// setting that turns it off — it follows the service's live-helper flag and nothing else (REMOTE.md §3).</summary>
+    private void ShowRemote(bool on)
+    {
+        if (on == _remoteOn) return;
+        _remoteOn = on;
+        if (on)
+        {
+            _remoteIcon.Visible = true;
+            NoticeForm.Pop("A parent connected to this PC.");
+        }
+        else
+        {
+            _remoteIcon.Visible = false;
+        }
     }
 
     private static List<int>? SafeWindowPids() { try { return Win32.WindowPids(); } catch { return null; } }
@@ -119,6 +144,7 @@ internal sealed class Tray : ApplicationContext
             if (wantPill && s.State is "ok" or "pass" or "paused") { _pill ??= new TimerPill(); _pill.Render(s); if (!_pill.Visible) _pill.Show(); }
             else if (_pill != null && _pill.Visible) _pill.Hide();
             Update(s);
+            ShowRemote(reply!.Remote);
         }
         finally { _busy = false; }
     }
