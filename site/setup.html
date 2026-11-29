@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Setup guides for Windows and Android | Family Screen Warden</title>
-<meta name="description" content="Step-by-step guides for setting up Family Screen Warden on a kid's Windows PC or Android phone. The Windows installer and Android setup QR code are coming soon.">
+<meta name="description" content="Step-by-step guides for setting up Family Screen Warden on a kid's Windows PC or Android phone. Download the Android app here. The Windows installer is coming soon.">
 <link rel="canonical" href="https://familyscreenwarden.com/setup">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Family Screen Warden">
 <meta property="og:title" content="Setup guides for Windows and Android | Family Screen Warden">
-<meta property="og:description" content="Step-by-step guides for setting up Family Screen Warden on a kid's Windows PC or Android phone. The Windows installer and Android setup QR code are coming soon.">
+<meta property="og:description" content="Step-by-step guides for setting up Family Screen Warden on a kid's Windows PC or Android phone. Download the Android app here. The Windows installer is coming soon.">
 <meta property="og:url" content="https://familyscreenwarden.com/setup">
 <meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#0c1a2e">
@@ -74,17 +74,18 @@
 <section class="window panel" id="android" aria-labelledby="android-h">
 <div class="guide-head">
 <div><h2 id="android-h">Android phone</h2><p>For a phone your kid uses. Setup uses a QR code and needs a factory reset.</p></div>
-<div class="soon" role="note"><div class="qr-ph" aria-hidden="true">QR code not released yet</div><div><b>Android setup QR code: coming soon</b><span>The QR code is not available yet.</span></div></div>
+<div class="dl"><a class="btn btn-primary btn-lg" href="https://app.familyscreenwarden.com/api/android/download">Download the Android app</a><span>Android 9 or newer. For full setup you do not need this file: the QR code in your parent console downloads it for you.</span></div>
 </div>
 <div class="note before"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l10 18H2z M12 10v5 M12 18v.5"/></svg><p><strong>A factory reset erases the phone.</strong> Photos, apps, messages and accounts on the phone are removed. Back up anything you want to keep before you start. If the phone is new and still on its welcome screen, you can skip the reset.</p></div>
 <ol class="guide">
 <li><h3>Back up the phone</h3><p>Save photos and anything else you want to keep somewhere safe. After the next step they will be gone from the phone.</p></li>
 <li><h3>Factory reset the phone</h3><p>In the phone's Settings, look for the reset options and choose to erase all data (factory reset). The name and place of this setting differs between phone makers. When it finishes, the phone restarts on its welcome screen. Stop there; do not go through the normal setup.</p></li>
-<li><h3>Scan the setup QR code</h3><p>The welcome screen is where the phone can be set up from a QR code. When the setup QR code is released, this page will show it and the exact steps to scan it.</p><p class="dim">Coming soon. The QR code is not available yet.</p></li>
-<li><h3>Connect to Wi-Fi and wait</h3><p>The phone asks for a Wi-Fi network, then installs Family Screen Warden by itself. This can take a few minutes.</p></li>
-<li><h3>Enter the pairing code</h3><p>When the app asks, type the 8-character pairing code from the console. This links the phone to your kid.</p></li>
+<li><h3>Make your setup QR code</h3><p>On a computer or another phone, sign in to the <a href="https://app.familyscreenwarden.com/">parent console</a>. Open Devices, choose Add a phone, pick your kid, and choose Make the setup QR code. You can add your Wi-Fi details so the phone connects by itself. The code works for one phone and expires after a while.</p></li>
+<li><h3>Scan it on the phone</h3><p>On the phone's first welcome screen, tap the same empty spot 6 times. A QR scanner opens. Scan the code on your console screen. The phone connects to Wi-Fi, downloads Family Screen Warden and sets itself up for your kid. This can take a few minutes.</p></li>
+<li><h3>Allow what the app asks for</h3><p>When the phone asks, allow usage access and call screening, then tap Start. The phone now shows up under Devices in the console.</p></li>
 <li><h3>Add family contacts</h3><p>In the console, add the family contacts your kid can always call or text, even when the phone is locked. Emergency calls always work.</p></li>
 </ol>
+<div class="note mt" id="quick"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11 M7 11l5 5 5-5 M5 20h14"/></svg><p><strong>Just trying it out?</strong> You can install the app without a reset. In the console, choose Add a phone, then Quick install, and scan that code with the phone's camera; or <a href="https://app.familyscreenwarden.com/api/android/download">download the app</a> on the phone and type the setup code from the console. Installed this way it counts time and shows the kid's home screen, but it cannot lock the phone down.</p></div>
 <p class="mt">Why the reset? Android only lets an app manage the whole phone (Android calls this device-owner mode) when it is put in place during first-time setup.</p>
 </section>
 
