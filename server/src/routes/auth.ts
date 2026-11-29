@@ -126,7 +126,17 @@ export async function patchAccount(ctx: Ctx, current: AccountRow, rawBody: unkno
       sets.push(`parent_pin_hash = $${values.length}`, 'pin_failed_count = 0', 'pin_locked_until = NULL');
     }
   }
-  if (sets.length === 0) throw new HttpError(400, 'Nothing to change. Send a time zone or a PIN.');
+  if (body.has('parentName')) {
+    // The name shown on this parent's chat messages. Empty or null clears it back to "Parent".
+    const name = body.nullableString('parentName', 'Your name', 40);
+    if (name === null) {
+      sets.push('parent_name = NULL');
+    } else {
+      values.push(name);
+      sets.push(`parent_name = $${values.length}`);
+    }
+  }
+  if (sets.length === 0) throw new HttpError(400, 'Nothing to change. Send a time zone, a PIN or a name.');
   const updated = await ctx.pool.query<AccountRow>(
     `UPDATE accounts SET ${sets.join(', ')} WHERE id = $1 RETURNING *`,
     values,

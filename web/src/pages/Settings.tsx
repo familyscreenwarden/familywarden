@@ -27,12 +27,22 @@ export function SettingsPage() {
   const navigate = useNavigate();
   const zones = useMemo(() => allZones(account.timezone), [account.timezone]);
   const [tz, setTz] = useState(account.timezone);
+  const [name, setName] = useState(account.parentName ?? '');
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const ids = { tz: useId(), pin: useId(), pin2: useId(), err: useId() };
+  const ids = { tz: useId(), name: useId(), pin: useId(), pin2: useId(), err: useId() };
   const readOnly = locked || account.plan === 'locked';
+
+  async function saveName(e: FormEvent) {
+    e.preventDefault();
+    setBusy('name');
+    const clean = name.trim();
+    await run(() => api.updateAccount({ parentName: clean === '' ? null : clean }), clean === '' ? 'Your messages will show as “Parent”.' : `Your chat name is now ${clean}.`);
+    await reloadAccount();
+    setBusy(null);
+  }
 
   async function saveZone(e: FormEvent) {
     e.preventDefault();
@@ -64,6 +74,18 @@ export function SettingsPage() {
       <PageHead title="Settings" sub={`Signed in as ${account.email}`} />
       {readOnly && <div className="banner banner-warn" role="status">Your trial has ended, so settings cannot be changed until you choose a plan. You can still sign out.</div>}
       <div className="grid-300">
+        <Card title="Your name in the family chat">
+          <form className="stack-lg" onSubmit={(e) => void saveName(e)}>
+            <div className="field">
+              <label htmlFor={ids.name}>Display name</label>
+              <input id={ids.name} className="input" value={name} maxLength={40} disabled={readOnly} autoComplete="off"
+                placeholder="Parent" onChange={(e) => setName(e.target.value)} />
+            </div>
+            <p className="small muted">This is the name shown on your messages in the family chat. Leave it empty to show “Parent”.</p>
+            <div><button type="submit" className="btn btn-primary" disabled={readOnly || busy === 'name' || name.trim() === (account.parentName ?? '')}>{busy === 'name' ? 'Saving…' : 'Save name'}</button></div>
+          </form>
+        </Card>
+
         <Card title="Time zone">
           <form className="stack-lg" onSubmit={(e) => void saveZone(e)}>
             <div className="field">

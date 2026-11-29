@@ -19,6 +19,8 @@ export interface Account {
   trialDaysLeft: number | null;
   pausedAll: boolean;
   hasPin: boolean;
+  /** The parent's display name in the family chat; null is shown as "Parent". */
+  parentName: string | null;
 }
 
 export interface DashKid {
@@ -325,6 +327,15 @@ export interface ChatMessage {
   color: string | null;
   text: string;
   at: string;
+}
+
+/** One row of the chat conversation list: the family thread (kidId null) or a kid's private thread. */
+export interface ChatThread {
+  kidId: string | null;
+  name: string;
+  color: string | null;
+  lastAt: string | null;
+  lastText: string | null;
 }
 
 /** A photo, video or movie from a kid's phone (its Camera and Movie Maker). */

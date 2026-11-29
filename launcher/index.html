@@ -103,9 +103,13 @@
 </div></div>
 
 <div class="ov" id="d-chat"><div class="dlg">
-  <h2>Family chat</h2>
+  <h2 id="d-chat-h">Family chat</h2>
+  <div class="chat-tabs" id="chat-tabs" role="tablist">
+    <button class="chat-tab on" role="tab" data-chatthread="family" id="chat-tab-family">Family<span class="chat-tab-new hidden" id="chat-new-family">New</span></button>
+    <button class="chat-tab" role="tab" data-chatthread="dm" id="chat-tab-dm">Just us<span class="chat-tab-new hidden" id="chat-new-dm">New</span></button>
+  </div>
   <div class="chat-list full" id="chat-list"></div>
-  <div class="chat-send"><label class="sr" for="chat-in">Message your family</label><input class="txt" id="chat-in" placeholder="Message your family…" maxlength="300"><button class="btn pri" data-act="chat">Send</button></div>
+  <div class="chat-send"><label class="sr" for="chat-in">Write a message</label><input class="txt" id="chat-in" placeholder="Message your family…" maxlength="300"><button class="btn pri" data-act="chat">Send</button></div>
   <button class="btn ghost" data-close>Close</button>
 </div></div>
 

@@ -1,5 +1,5 @@
 import type {
-  Account, AndroidApp, Apk, AppPatch, Billing, ChatMessage, Chore, ChoreApproval, ChoreInput, ContactInput, Dashboard, Device, Kid, KidDetail,
+  Account, AndroidApp, Apk, AppPatch, Billing, ChatMessage, ChatThread, Chore, ChoreApproval, ChoreInput, ContactInput, Dashboard, Device, Kid, KidDetail,
   KidMedia, KidPatch, KidPhone, KidRequest, KidTexts, LauncherLook, NewApp, PairingCode, PhoneRules, PhoneText, Platform, Report, SetupQr,
   TimeCode, UnlockCode, WifiInput,
   FamilyMap, KidSafety, KidTrail, LevelId, LocationSettings, MapPlace, TextingWho, WebPatch,
@@ -99,7 +99,7 @@ export function createApi(fetchFn: FetchLike, hooks: ApiHooks = {}) {
     logout: () => post<{ ok: true }>('/api/auth/logout'),
     config: () => get<{ billingEnabled: boolean }>('/api/config'),
     me: () => get<{ account: Account; billingEnabled?: boolean }>('/api/me'),
-    updateAccount: (b: { timezone?: string; pin?: string }) => patch<unknown>('/api/account', b),
+    updateAccount: (b: { timezone?: string; pin?: string; parentName?: string | null }) => patch<unknown>('/api/account', b),
 
     dashboard: () => get<Dashboard>('/api/dashboard'),
     pauseAll: (paused: boolean) => post<unknown>('/api/pause-all', { paused }),
@@ -146,8 +146,9 @@ export function createApi(fetchFn: FetchLike, hooks: ApiHooks = {}) {
     deleteChore: (cId: string) => del<unknown>(`/api/chores/${id(cId)}`),
     choreApprovals: (status: 'pending' | 'all') => get<{ approvals: ChoreApproval[] }>(`/api/chore-approvals?status=${status}`),
     decideChore: (aId: string, approve: boolean) => post<unknown>(`/api/chore-approvals/${id(aId)}/decide`, { approve }),
-    chat: () => get<{ maxLength: number; messages: ChatMessage[] }>('/api/chat'),
-    sendChat: (text: string) => post<unknown>('/api/chat', { text }),
+    chatThreads: () => get<{ threads: ChatThread[] }>('/api/chat/threads'),
+    chat: (thread = 'family') => get<{ maxLength: number; messages: ChatMessage[] }>(`/api/chat?thread=${encodeURIComponent(thread)}`),
+    sendChat: (text: string, thread = 'family') => post<unknown>('/api/chat', { text, thread }),
     deleteChat: (mId: string) => del<unknown>(`/api/chat/${id(mId)}`),
     kidTexts: (kidId: string) => get<KidTexts>(`/api/kids/${id(kidId)}/texts`),
     textThread: (kidId: string, thread: string) => get<{ thread: string; names: string[]; texts: PhoneText[] }>(`/api/kids/${id(kidId)}/texts/thread?t=${id(thread)}`),
@@ -178,6 +179,7 @@ export function createApi(fetchFn: FetchLike, hooks: ApiHooks = {}) {
     installOnPc: (dId: string, catalogId: string) => post<unknown>(`/api/devices/${id(dId)}/install`, { catalogId }),
     browsePc: (dId: string, path: string) => post<{ id: string }>(`/api/devices/${id(dId)}/browse`, { path }),
     browseAnswer: (dId: string, reqId: string) => get<BrowseAnswer>(`/api/devices/${id(dId)}/browse/${id(reqId)}`),
+
 
     // Levels and safe browsing.
     kidSafety: (kidId: string) => get<KidSafety>(`/api/kids/${id(kidId)}/safety`),

@@ -514,22 +514,68 @@ export function phoneRoutes(ctx: Ctx): Router {
 
   // ---------------------------------------------------------------- family chat
 
-  /** Every message of the last 30 days (at most 200), oldest first. Kids write from the launcher, parents here. */
-  r.get('/chat', async (_req, res) => {
+  /**
+   * Which thread a `thread` query or body value names, as a `to_kid` value (NULL = the family thread, a kid id =
+   * that kid's private thread). "family" or missing → NULL. Anything else must be one of the family's own kid ids
+   * (another account's kid, or a non-kid id, answers 404 like every other id), so a parent only ever reads and
+   * writes threads of their own family.
+   */
+  async function threadToKid(acc: { id: string }, raw: unknown): Promise<string | null> {
+    if (raw === undefined || raw === null || raw === '' || raw === 'family') return null;
+    if (!isUuid(raw)) throw notFound('conversation');
+    const kid = await pool.query('SELECT 1 FROM kids WHERE id = $1 AND account_id = $2', [raw, acc.id]);
+    if (!kid.rowCount) throw notFound('conversation');
+    return raw.toLowerCase();
+  }
+
+  /**
+   * The conversation list for the console: the family thread and one private thread per kid, each with the time and
+   * text of its newest message (null when empty), so the page can sort by activity and show a preview.
+   */
+  r.get('/chat/threads', async (_req, res) => {
     const acc = account(res);
+    const kids = await pool.query<{ id: string; name: string; color: string }>(
+      'SELECT id, name, color FROM kids WHERE account_id = $1 ORDER BY created_at, id',
+      [acc.id],
+    );
+    const last = await pool.query<{ to_kid: string | null; at: Date; text: string }>(
+      `SELECT DISTINCT ON (to_kid) to_kid, created_at AS at, text
+         FROM family_chat WHERE account_id = $1 ORDER BY to_kid, created_at DESC`,
+      [acc.id],
+    );
+    const byThread = new Map(last.rows.map((r2) => [r2.to_kid ?? 'family', r2]));
+    const one = (kidId: string | null): Record<string, unknown> => {
+      const hit = byThread.get(kidId ?? 'family');
+      return { kidId, lastAt: hit ? hit.at.toISOString() : null, lastText: hit ? hit.text : null };
+    };
+    res.json({
+      threads: [
+        { ...one(null), name: 'Family chat', color: null },
+        ...kids.rows.map((k) => ({ ...one(k.id), name: k.name, color: k.color })),
+      ],
+    });
+  });
+
+  /**
+   * One thread, newest 200 of the last 30 days, oldest first. `thread` = `family` (the default) or a kid id for that
+   * kid's private thread. Kids write from the launcher, parents here.
+   */
+  r.get('/chat', async (req, res) => {
+    const acc = account(res);
+    const toKid = await threadToKid(acc, req.query.thread);
     const rows = await pool.query<{ id: string; kid_id: string | null; kid_name: string | null; kid_color: string | null; text: string; created_at: Date }>(
       `SELECT c.id, c.kid_id, k.name AS kid_name, k.color AS kid_color, c.text, c.created_at
          FROM family_chat c LEFT JOIN kids k ON k.id = c.kid_id
-        WHERE c.account_id = $1 AND c.created_at > now() - interval '30 days'
+        WHERE c.account_id = $1 AND c.to_kid IS NOT DISTINCT FROM $2 AND c.created_at > now() - interval '30 days'
         ORDER BY c.created_at DESC LIMIT 200`,
-      [acc.id],
+      [acc.id, toKid],
     );
     res.json({
       maxLength: CHAT_MAX_LENGTH,
       messages: rows.rows.reverse().map((m) => ({
         id: m.id,
         kidId: m.kid_id,
-        from: m.kid_id ? (m.kid_name ?? 'A kid') : 'Parent',
+        from: m.kid_id ? (m.kid_name ?? 'A kid') : (acc.parent_name ?? 'Parent'),
         color: m.kid_color,
         text: m.text,
         at: m.created_at.toISOString(),
@@ -539,19 +585,21 @@ export function phoneRoutes(ctx: Ctx): Router {
 
   r.post('/chat', async (req, res) => {
     const acc = account(res);
-    const text = new Body(req.body).string('text', 'The message', { max: CHAT_MAX_LENGTH });
+    const body = new Body(req.body);
+    const text = body.string('text', 'The message', { max: CHAT_MAX_LENGTH });
+    const toKid = await threadToKid(acc, body.raw('thread'));
     const recent = await pool.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM family_chat WHERE account_id = $1 AND kid_id IS NULL AND created_at > now() - interval '1 minute'",
       [acc.id],
     );
     if ((recent.rows[0]?.n ?? 0) >= 20) throw new HttpError(429, 'That is a lot of messages in one minute. Wait a moment.');
     const made = await pool.query<{ id: string; created_at: Date }>(
-      'INSERT INTO family_chat (account_id, kid_id, text) VALUES ($1, NULL, $2) RETURNING id, created_at',
-      [acc.id, text],
+      'INSERT INTO family_chat (account_id, kid_id, text, to_kid) VALUES ($1, NULL, $2, $3) RETURNING id, created_at',
+      [acc.id, text, toKid],
     );
     const m = made.rows[0];
     if (!m) throw new Error('Insert returned no row');
-    res.status(201).json({ message: { id: m.id, kidId: null, from: 'Parent', color: null, text, at: m.created_at.toISOString() } });
+    res.status(201).json({ message: { id: m.id, kidId: null, from: acc.parent_name ?? 'Parent', color: null, text, at: m.created_at.toISOString() } });
   });
 
   /** A parent can take any message away; it is gone from the kids' launchers too. */

@@ -442,9 +442,10 @@ describe('the phone contract, end to end', () => {
     assert.equal(info.body.choreMinutes, 0);
     assert.equal(info.body.dayText, 'Wednesday');
     assert.equal(info.body.bedtimeText, 'Bedtime at 8:30 pm');
-    // The chat is empty until someone writes. Nothing else is in the answer.
+    // The family thread and the kid's private thread are both empty until someone writes. Nothing else is in the answer.
     assert.deepEqual(info.body.chat, []);
-    assert.deepEqual(Object.keys(info.body).sort(), ['bedtimeText', 'chat', 'choreMinutes', 'chores', 'dayText', 'kid']);
+    assert.deepEqual(info.body.dm, []);
+    assert.deepEqual(Object.keys(info.body).sort(), ['bedtimeText', 'chat', 'choreMinutes', 'chores', 'dayText', 'dm', 'kid']);
   });
 
   it('a chore: the kid marks it done, a parent approves, the minutes are added to today', async () => {
@@ -1215,6 +1216,106 @@ describe('the phone contract, end to end', () => {
   });
 });
 
+describe('parent name and private chat threads', () => {
+  async function pairKid(parent: Client, kidId: string, machine: string): Promise<Client> {
+    const qr = await parent.post('/api/devices/android-qr', { kidId });
+    assert.equal(qr.status, 201, qr.text);
+    const paired = await phoneClient().post('/api/android/pair', { code: qr.body.code, memberId: kidId, deviceId: machine });
+    assert.equal(paired.status, 200, paired.text);
+    return phoneClient(paired.body.token as string);
+  }
+
+  it("a parent's display name: validated, shown on chat messages, cleared back to \"Parent\"", async () => {
+    const a = await family('threads-name@example.com', 'Mia', 'machine-name-0001');
+    assert.equal((await a.parent.get('/api/me')).body.account.parentName, null);
+    // Validation.
+    assert.equal((await a.parent.patch('/api/account', { parentName: 'x'.repeat(41) })).status, 400);
+    assert.equal((await a.parent.patch('/api/account', { parentName: 123 })).status, 400);
+    assert.equal((await a.parent.patch('/api/account', {})).status, 400);
+    // Set it (trimmed, control chars stripped).
+    const set = await a.parent.patch('/api/account', { parentName: '  Dad\u0007  ' });
+    assert.equal(set.status, 200, set.text);
+    assert.equal(set.body.account.parentName, 'Dad');
+    assert.equal((await a.parent.get('/api/me')).body.account.parentName, 'Dad');
+    // The name shows on the parent's messages, in the console and on the launcher.
+    await a.parent.post('/api/chat', { text: 'Hello family' });
+    assert.equal((await a.parent.get('/api/chat')).body.messages[0].from, 'Dad');
+    const info = await a.phone.post('/api/warden/launcher', {});
+    assert.equal(info.body.chat.at(-1).who, 'Dad');
+    // Cleared back to the default.
+    assert.equal((await a.parent.patch('/api/account', { parentName: '' })).body.account.parentName, null);
+    assert.equal((await a.parent.get('/api/chat')).body.messages[0].from, 'Parent');
+    assert.equal((await a.phone.post('/api/warden/launcher', {})).body.chat.at(-1).who, 'Parent');
+  });
+
+  it('a private thread: parent and kid talk; each kid sees only their own; a parent sees every thread', async () => {
+    const parent = await signIn(server, 'threads-fam@example.com');
+    const maxId = await createKid(parent, 'Max');
+    const avaId = await createKid(parent, 'Ava');
+    const maxPhone = await pairKid(parent, maxId, 'machine-thread-max1');
+    const avaPhone = await pairKid(parent, avaId, 'machine-thread-ava1');
+
+    // Parent writes into Max's private thread; Max replies there from the launcher.
+    assert.equal((await parent.post('/api/chat', { text: 'How was the test?', thread: maxId })).status, 201);
+    assert.equal((await maxPhone.post('/api/warden/launcher/act', { action: 'chat', text: 'I passed!', to: 'dm' })).body.ok, true);
+    // The stored reply is in Max's own thread (to_kid = Max), never another kid's.
+    const reply = (await server.pool.query("SELECT kid_id, to_kid FROM family_chat WHERE text = 'I passed!'")).rows[0];
+    assert.deepEqual([reply.kid_id, reply.to_kid], [maxId, maxId]);
+
+    // Max's launcher: the family thread is empty, dm has both messages, oldest first.
+    const maxInfo = (await maxPhone.post('/api/warden/launcher', {})).body;
+    assert.deepEqual(maxInfo.chat, []);
+    assert.deepEqual(maxInfo.dm.map((m: Json) => [m.who, m.text, m.mine]), [['Parent', 'How was the test?', false], ['Max', 'I passed!', true]]);
+
+    // Ava's launcher never sees Max's private thread.
+    const avaInfo = (await avaPhone.post('/api/warden/launcher', {})).body;
+    assert.deepEqual([avaInfo.chat, avaInfo.dm], [[], []]);
+
+    // The family thread stays separate from private threads.
+    assert.equal((await maxPhone.post('/api/warden/launcher/act', { action: 'chat', text: 'hi everyone' })).body.ok, true);
+    const avaInfo2 = (await avaPhone.post('/api/warden/launcher', {})).body;
+    assert.deepEqual(avaInfo2.chat.map((m: Json) => m.text), ['hi everyone']);
+    assert.deepEqual(avaInfo2.dm, []);
+
+    // A parent reads each thread by name; `family` (or no thread) is the family thread.
+    assert.deepEqual((await parent.get(`/api/chat?thread=${maxId}`)).body.messages.map((m: Json) => m.text), ['How was the test?', 'I passed!']);
+    assert.deepEqual((await parent.get(`/api/chat?thread=${avaId}`)).body.messages, []);
+    assert.deepEqual((await parent.get('/api/chat?thread=family')).body.messages.map((m: Json) => m.text), ['hi everyone']);
+    assert.deepEqual((await parent.get('/api/chat')).body.messages.map((m: Json) => m.text), ['hi everyone']);
+
+    // The conversation list: the family thread, then a thread per kid, with each thread's newest message.
+    const threads = (await parent.get('/api/chat/threads')).body.threads as Json[];
+    assert.deepEqual(threads.map((t) => [t.kidId, t.name]), [[null, 'Family chat'], [maxId, 'Max'], [avaId, 'Ava']]);
+    assert.equal(threads[0]?.lastText, 'hi everyone');
+    assert.equal(threads[1]?.lastText, 'I passed!');
+    assert.equal(threads[2]?.lastAt, null);
+  });
+
+  it('a kid cannot write into, and a parent cannot reach, another kid or another family', async () => {
+    const parent = await signIn(server, 'threads-wall@example.com');
+    const maxId = await createKid(parent, 'Max');
+    const avaId = await createKid(parent, 'Ava');
+    const maxPhone = await pairKid(parent, maxId, 'machine-wall-max1');
+    await maxPhone.post('/api/warden/launcher/act', { action: 'chat', text: 'max private', to: 'dm' });
+
+    // Max's dm never reaches Ava's sync, and Ava's own dm stays empty.
+    const avaPhone = await pairKid(parent, avaId, 'machine-wall-ava1');
+    const avaInfo = (await avaPhone.post('/api/warden/launcher', {})).body;
+    assert.equal(avaInfo.dm.some((m: Json) => m.text === 'max private'), false);
+    assert.deepEqual(avaInfo.dm, []);
+
+    // A parent of another family cannot read or write a thread of this family's kid.
+    const other = await signIn(server, 'threads-other@example.com');
+    assert.equal((await other.get(`/api/chat?thread=${maxId}`)).status, 404);
+    assert.equal((await other.post('/api/chat', { text: 'sneaky', thread: maxId })).status, 404);
+    // A non-kid id, or a device token, reaches no thread.
+    assert.equal((await parent.get('/api/chat?thread=not-a-uuid')).status, 404);
+    assert.equal((await parent.get(`/api/chat?thread=${NOBODY}`)).status, 404);
+    // Nothing of this family's private thread leaked to the other family's own threads.
+    assert.deepEqual((await other.get('/api/chat/threads')).body.threads.map((t: Json) => t.lastText), [null]);
+  });
+});
+
 describe('walls between families (phone routes)', () => {
   it("one family cannot read, change or use another family's phone things", async () => {
     const a = await family('wall-a@example.com', 'Ann', 'machine-a-000001');
@@ -1401,7 +1502,7 @@ describe('the paywall switch (BILLING_ENABLED off, the default)', () => {
     assert.equal(me.body.billingEnabled, false);
     assert.equal(me.body.account.plan, 'trial');
     // The account's own keys did not change.
-    assert.deepEqual(Object.keys(me.body.account).sort(), ['email', 'hasPin', 'id', 'pausedAll', 'plan', 'timezone', 'trialDaysLeft', 'trialEndsAt']);
+    assert.deepEqual(Object.keys(me.body.account).sort(), ['email', 'hasPin', 'id', 'parentName', 'pausedAll', 'plan', 'timezone', 'trialDaysLeft', 'trialEndsAt']);
 
     // No 402 anywhere, reading or changing.
     for (const p of ['/api/dashboard', '/api/kids', `/api/kids/${kid}`, '/api/devices', '/api/requests', '/api/reports', '/api/chore-approvals', '/api/chat', '/api/apks']) {

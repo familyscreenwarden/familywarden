@@ -567,4 +567,18 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    // A parent's display name in the family chat, and per-kid private chat threads.
+    id: '007_chat_threads',
+    sql: `
+      -- The name shown on a parent's chat messages. NULL (the default) is shown as "Parent".
+      ALTER TABLE accounts ADD COLUMN parent_name text;
+
+      -- Which thread a chat message belongs to. NULL = the family thread (everyone sees it);
+      -- a kid id = the private thread between a parent and that kid (only a parent and that kid see it).
+      -- kid_id keeps its meaning: who wrote it (NULL = a parent wrote it).
+      ALTER TABLE family_chat ADD COLUMN to_kid uuid REFERENCES kids(id) ON DELETE CASCADE;
+      CREATE INDEX family_chat_thread_idx ON family_chat (account_id, to_kid, created_at DESC);
+    `,
+  },
 ];

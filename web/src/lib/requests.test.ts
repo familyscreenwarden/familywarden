@@ -51,6 +51,6 @@ describe('phone calls of the API client', () => {
     expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({ kidId: 'kid-1', wifi: { ssid: 'Home', security: 'WPA', password: 'pw' } });
     expect(calls[2]?.url).toBe('/api/chore-approvals/a%2Fb/decide');
     expect(calls[3]?.url).toBe('/api/kids/kid%201/texts/thread?t=5550100101%2C5550100103');
-    expect([calls[4]?.url, calls[4]?.init?.method, String(calls[4]?.init?.body)]).toEqual(['/api/chat', 'POST', '{"text":"hello"}']);
+    expect([calls[4]?.url, calls[4]?.init?.method, String(calls[4]?.init?.body)]).toEqual(['/api/chat', 'POST', '{"text":"hello","thread":"family"}']);
   });
 });

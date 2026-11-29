@@ -37,7 +37,7 @@ One shared multi-tenant server: every row belongs to an `account` (a family). Ev
 
 All ids are UUIDs (`gen_random_uuid()`), all timestamps `timestamptz`. Minutes are integers. Clock times are `'HH:MM'` text in the family's time zone.
 
-- `accounts`: id, email (unique, stored lower-case), timezone (IANA, default `America/Denver`), plan (`trial` | `active` | `locked`), trial_ends_at, stripe_customer_id, stripe_subscription_id, parent_pin_hash (nullable), paused_all (bool), created_at.
+- `accounts`: id, email (unique, stored lower-case), timezone (IANA, default `America/Denver`), plan (`trial` | `active` | `locked`), trial_ends_at, stripe_customer_id, stripe_subscription_id, parent_pin_hash (nullable), parent_name (nullable; the display name in the family chat, shown as "Parent" when unset), paused_all (bool), created_at.
 - `login_tokens`: token_hash (pk), email, expires_at (15 min), used_at.
 - `sessions`: token_hash (pk), account_id, created_at, expires_at (30 days), last_seen_at.
 - `kids`: id, account_id, name, color (hex), limit_school_minutes (default 120), limit_weekend_minutes (default 180), bed_school_start `'20:30'`, bed_school_end `'06:00'`, bed_other_start `'21:30'`, bed_other_end `'07:00'`, bedtime_enabled (bool), only_allowed_sites, safe_search, youtube_restricted, block_private (bools, default true), locked (bool, parent "lock now"), created_at.
@@ -71,8 +71,8 @@ Auth
 - `POST /api/auth/request-link` `{email}` → `{ok:true}` always (never reveal whether an account exists). Creates the account on first use with a 30-day trial. Sends the email through Amazon SES when `AWS_SES_*` is set; otherwise logs the link. When `DEV_LINKS=1` the response also carries `devLink`. Rate-limit: 5 per email per hour.
 - `GET /api/auth/verify?token=…` → sets the cookie, 302 to `/`. A used or expired token → 302 to `/signin?error=expired`.
 - `POST /api/auth/logout` → `{ok:true}`.
-- `GET /api/me` → `{account:{id,email,timezone,plan,trialEndsAt,trialDaysLeft,pausedAll,hasPin}}` or 401.
-- `PATCH /api/account` `{timezone?, pin?}` (pin = 4 to 8 digits, stored hashed).
+- `GET /api/me` → `{account:{id,email,timezone,plan,trialEndsAt,trialDaysLeft,pausedAll,hasPin,parentName}}` or 401. `parentName` is the parent's display name in the family chat (null = shown as "Parent").
+- `PATCH /api/account` `{timezone?, pin?, parentName?}` (pin = 4 to 8 digits, stored hashed; parentName = 1 to 40 characters, trimmed, no control characters, empty or null clears it back to "Parent").
 
 Dashboard
 - `GET /api/dashboard` →
@@ -182,10 +182,10 @@ row, `exes` = `[identifier]` (an Android package name). Errors are `{error}` lik
     texting:{ friends:[{id,name,phone}], asked:[{name,phone,status}], blocked:[num], drop:[text id] },
     apkInstalls:[{id, name, url:'/api/android/apk/<id>', sha256, size}] }
   ```
-- `POST /api/warden/launcher` → `{kid:{id,name,emoji:null,color}, chores:[{id,title,status: todo|waiting|done, minutes, timer:false}], choreMinutes:0, dayText, bedtimeText, chat:[{id, who, mine, emoji:null, color, text, at}]}`. `chat` is always a list (the last 40 messages of the last 7 days, oldest first).
+- `POST /api/warden/launcher` → `{kid:{id,name,emoji:null,color}, chores:[{id,title,status: todo|waiting|done, minutes, timer:false}], choreMinutes:0, dayText, bedtimeText, chat:[{id, who, mine, emoji:null, color, text, at}], dm:[…same shape]}`. `chat` is the **family thread** (everyone sees it) and `dm` is **this kid's private thread** with a parent (only a parent and this kid see it); both are always lists (the last 40 messages of the last 7 days, oldest first). `who` on a parent message is the parent's display name (`parentName`, falling back to "Parent"). A phone only ever receives the family thread and its own kid's private thread. Full details in `launcher/CHAT-CONTRACT.md`.
 - `POST /api/warden/launcher/act` `{action, …}` → `{ok, message}`:
   - `chore` `{id}`: marks a chore done (waits for a parent). 404 when it is not the kid's.
-  - `chat` `{text}`: a message to the family chat (300 characters, 6 a minute per kid).
+  - `chat` `{text, to?}`: a message to a chat thread (300 characters, 6 a minute per kid). `to:"dm"` is this kid's private thread with a parent; absent or `"family"` is the family thread. A kid can only write to the family thread or their own private thread.
   - `look` `{layout?, theme?, what?}`: stores the launcher's layout (`bright|gamer|glass`) and colour theme (`galaxy|ocean|jungle|sunset`); unknown names are ignored, never refused. `{ok:false}` when a parent locked the look, unless `what:"grownup"`.
   - `ask` `{what: time|app|site, minutes?, text?}`: a request for a parent.
   - `parent` `{what: time|lock, minutes?}`: from the device's PIN menu (the device checked the PIN): adds minutes to today, or locks the kid.
@@ -208,7 +208,7 @@ row, `exes` = `[identifier]` (an Android package name). Errors are `{error}` lik
 - `GET /api/android-app` → `{latest, package, admin}`. `POST /api/devices/android-qr` `{kidId, wifi?:{ssid,password?,security: WPA|WEP|NONE}}` → `{code, expiresAt, minutes:60, kidId, version, payload, svg, link, linkSvg, download}`; 409 when no app is published.
 - `GET /api/kids/:id/phone` → `{rules, launcher:{layout,theme,lookLocked}, contacts:[… with always], phones:[{id,name,model,osVersion,appVersion,lastSeenAt,battery,charging,deviceOwner,usageAccess,canUnlock}], timeCodes}`. `PUT /api/kids/:id/phone-rules`, `PUT /api/kids/:id/launcher`. Contacts take `always` in `POST`/`PATCH` (their answers keep the old shape).
 - Chores: `GET|POST /api/kids/:id/chores` `{name, minutes (0–240), repeat?: once|daily|weekly}`, `PATCH|DELETE /api/chores/:id` (`active` too). `GET /api/chore-approvals?status=pending|all` → `{approvals:[{id,choreId,choreName,kidId,kidName,deviceName,minutes,day,status,createdAt,decidedAt}]}`. `POST /api/chore-approvals/:id/decide` `{approve}`: yes adds a `time_grants` row (reason `chore`) for today.
-- Family chat: `GET /api/chat` → `{maxLength, messages:[{id,kidId,from,color,text,at}]}` (30 days, 200 at most), `POST /api/chat` `{text}`, `DELETE /api/chat/:id`.
+- Family chat (threads: the family thread, and one private thread per kid): `GET /api/chat/threads` → `{threads:[{kidId,name,color,lastAt,lastText}]}` (the family thread first with `kidId:null`, then one per kid, for the conversation list); `GET /api/chat?thread=family|<kidId>` → `{maxLength, messages:[{id,kidId,from,color,text,at}]}` (one thread, 30 days, 200 at most, default family; another family's kid or a non-kid id → 404), `POST /api/chat` `{text, thread?}`, `DELETE /api/chat/:id`. A parent can read and post to every thread of their own family.
 - Texts copied from phones: `GET /api/kids/:id/texts`, `GET /api/kids/:id/texts/thread?t=`, `GET /api/text-media/:id`, `POST /api/texts/:id/delete` (a held text), `POST /api/kids/:id/blocked-numbers` `{phone}`, `DELETE /api/kids/:id/blocked-numbers/:num`.
 - APKs: `GET /api/apks`, `POST /api/apks/upload?name=` (raw body, headers `X-FSW-Upload: 1`, `X-Filename`), `DELETE /api/apks/:id`, `POST /api/apks/:id/push` `{kidIds}`.
 - Codes: `POST /api/devices/:id/unlock-code` → `{code, counter, expiresAt}` (emergency code n = HMAC-SHA256(secret, "unlock:" + n), first 4 bytes big-endian, mod 1e8, 8 digits; checked by the device itself, 24 hours), `DELETE /api/devices/:id/unlock-codes/:counter`. `POST /api/kids/:id/time-code` `{minutes}` → `{code, minutes, expiresAt}` (bonus time, once, 24 hours).
@@ -383,4 +383,11 @@ Devices: "Add a PC" shows a "Download for Windows" button with the published ver
 ### Tables (migration `006_windows_pc`)
 
 `pairing_codes.kid_id` may be null (a PC setup code), `pairing_codes.pc_name`; `devices.windows_user|watch_only|installed|installed_at|blocked|live|live_at|browse|fast_until|shutdown_id|shutdown_at|shutdown_acked_at|shutdown_cancel_id`; `kids.pc_launcher|pc_block_task_manager|pc_block_settings|pc_block_store|pc_block_command_line`; `apps.extra_identifiers|folder_id`, `apps.category` also `launcher`, `system`; new tables `app_folders`, `pc_installs`, `windows_releases`.
+
+## Parent name and private chat threads (migration `007_chat_threads`)
+
+New columns: `accounts.parent_name` (the display name in the family chat) and `family_chat.to_kid` (`NULL` = the
+family thread everyone sees; a kid id = the private thread between a parent and that kid). `family_chat.kid_id` keeps
+its meaning (who wrote it; `NULL` = a parent). The 90-day chat clean-up covers the new rows unchanged. The thread
+contract the kid apps rely on is in `launcher/CHAT-CONTRACT.md`.
 

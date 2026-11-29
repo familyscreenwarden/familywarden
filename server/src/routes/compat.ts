@@ -9,7 +9,9 @@
  * Words in the JSON and what they are here: "member" = kid, "computer" = device, setup code = pairing code,
  * app "key" = the id of the app's row, "exes" = its identifier (an Android package name, or a PC's program names).
  * A Windows PC is one device per kid on it (each kid's Windows account has its own token), tied by `machineId`.
- * Family chat goes through the launcher routes (launcher → `chat`, launcher/act → action "chat").
+ * Family chat goes through the launcher routes: `launcher` answers `chat` (the family thread) and `dm` (this
+ * kid's private thread with a parent); `launcher/act` action "chat" takes an optional `to` ("dm" or "family").
+ * The full thread contract is in `launcher/CHAT-CONTRACT.md`.
  */
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
@@ -1035,7 +1037,9 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
 
   /**
    * What the launcher page shows besides the rules: the kid, today's chores, and two short lines of text.
-   * The page reads kid, chores, choreMinutes, bedtimeText, dayText and chat.
+   * The page reads kid, chores, choreMinutes, bedtimeText, dayText, chat (the family thread) and dm (this kid's
+   * private thread with a parent). chat and dm are always lists (the last 40 messages of the last 7 days, oldest
+   * first), in the shape {id, who, mine, emoji, color, text, at}.
    */
   warden.post('/launcher', async (req, res) => {
     const { device, account } = await auth(req);
@@ -1045,7 +1049,16 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
     const me = kid.rows[0];
     if (!me) throw new HttpError(401, 'This device was removed. Set it up again from the parent console.');
 
-    const [chores, marks, chat, kids, week] = await Promise.all([
+    // The last 40 messages of the last 7 days of one chat thread, oldest first.
+    const threadChat = (cond: string, params: unknown[]): Promise<{ rows: Array<{ id: string; kid_id: string | null; text: string; created_at: Date }> }> =>
+      pool.query<{ id: string; kid_id: string | null; text: string; created_at: Date }>(
+        `SELECT * FROM (SELECT id, kid_id, text, created_at FROM family_chat
+                         WHERE account_id = $1 AND created_at > now() - interval '7 days' AND ${cond}
+                         ORDER BY created_at DESC LIMIT 40) x
+          ORDER BY created_at`,
+        params,
+      );
+    const [chores, marks, chat, dm, kids, week] = await Promise.all([
       pool.query<{ id: string; name: string; minutes: number; repeat: ChoreRepeat }>(
         'SELECT id, name, minutes, repeat FROM chores WHERE account_id = $1 AND kid_id = $2 AND active ORDER BY created_at, id',
         [account.id, me.id],
@@ -1055,13 +1068,10 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
           WHERE account_id = $1 AND kid_id = $2 AND (status = 'pending' OR day > $3::date - 8 OR decided_day = $3::date)`,
         [account.id, me.id, today],
       ),
-      // Family chat: the last 40 messages of the last 7 days, oldest first.
-      pool.query<{ id: string; kid_id: string | null; text: string; created_at: Date }>(
-        `SELECT * FROM (SELECT id, kid_id, text, created_at FROM family_chat
-                         WHERE account_id = $1 AND created_at > now() - interval '7 days' ORDER BY created_at DESC LIMIT 40) x
-          ORDER BY created_at`,
-        [account.id],
-      ),
+      // Family chat (to_kid IS NULL): everyone in the family sees it.
+      threadChat('to_kid IS NULL', [account.id]),
+      // This kid's own private thread with a parent (to_kid = this kid): only a parent and this kid see it.
+      threadChat('to_kid = $2', [account.id, device.kid_id]),
       pool.query<{ id: string; name: string; color: string }>('SELECT id, name, color FROM kids WHERE account_id = $1', [account.id]),
       // Minutes per app over the last 7 days, for "most used" on the launcher.
       pool.query<{ app_id: string; minutes: number }>(
@@ -1073,6 +1083,19 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
     const bed = bedtimeInstants(ruleKid(me), now, account.timezone);
     const byId = new Map(kids.rows.map((k) => [k.id, k]));
     const first = (n: string): string => n.split(' ')[0] ?? n;
+    const parentName = account.parent_name ?? 'Parent';
+    const drawChat = (m: { id: string; kid_id: string | null; text: string; created_at: Date }): Record<string, unknown> => {
+      const k = m.kid_id ? byId.get(m.kid_id) : undefined;
+      return {
+        id: m.id,
+        who: m.kid_id ? first(k?.name ?? 'Someone') : parentName,
+        emoji: null,
+        color: k?.color ?? '#4f61b8',
+        text: m.text,
+        at: m.created_at.toISOString(),
+        mine: m.kid_id === me.id,
+      };
+    };
 
     res.json({
       kid: { id: me.id, name: me.name.split(' ')[0] ?? me.name, emoji: null, color: me.color },
@@ -1095,19 +1118,10 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
       ...(device.platform === 'windows' ? { weekMinutes: Object.fromEntries(week.rows.map((w) => [w.app_id, w.minutes])) } : {}),
       dayText: new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: account.timezone }).format(now),
       bedtimeText: bed ? `Bedtime at ${clock12(localClock(bed.at, account.timezone))}` : '',
-      // Family chat, as the launcher draws it: who wrote it, the text, and whether it is this kid's own.
-      chat: chat.rows.map((m) => {
-        const k = m.kid_id ? byId.get(m.kid_id) : undefined;
-        return {
-          id: m.id,
-          who: m.kid_id ? first(k?.name ?? 'Someone') : 'Parent',
-          emoji: null,
-          color: k?.color ?? '#4f61b8',
-          text: m.text,
-          at: m.created_at.toISOString(),
-          mine: m.kid_id === me.id,
-        };
-      }),
+      // Family chat and this kid's private thread, as the launcher draws them: who wrote it, the text,
+      // and whether it is this kid's own. The parent's display name (or "Parent") is used on parent messages.
+      chat: chat.rows.map(drawChat),
+      dm: dm.rows.map(drawChat),
     });
   });
 
@@ -1157,16 +1171,20 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
         return;
       }
       case 'chat': {
-        // A message to the family chat: every kid's launcher and the parent console show it.
+        // A message to a chat thread. `to: "dm"` is the kid's private thread with a parent; absent or
+        // "family" is the family thread. A kid can only ever write to the family thread or their own
+        // private thread, so `to_kid` is never another kid's id.
         const text = clean(body.raw('text'), CHAT_MAX_LENGTH + 1);
         if (!text) return reply(false, 'Type a message first.');
         if (text.length > CHAT_MAX_LENGTH) return reply(false, `That message is too long (at most ${CHAT_MAX_LENGTH} characters).`);
+        const toKid = clean(body.raw('to'), 10) === 'dm' ? device.kid_id : null;
+        // The 6-a-minute limit is per kid, counting both threads together.
         const recent = await pool.query<{ n: number }>(
           "SELECT count(*)::int AS n FROM family_chat WHERE account_id = $1 AND kid_id = $2 AND created_at > now() - interval '1 minute'",
           [account.id, device.kid_id],
         );
         if ((recent.rows[0]?.n ?? 0) >= CHAT_PER_MINUTE) return reply(false, 'Slow down a little!');
-        await pool.query('INSERT INTO family_chat (account_id, kid_id, text) VALUES ($1, $2, $3)', [account.id, device.kid_id, text]);
+        await pool.query('INSERT INTO family_chat (account_id, kid_id, text, to_kid) VALUES ($1, $2, $3, $4)', [account.id, device.kid_id, text, toKid]);
         return reply(true, '');
       }
       case 'look': {

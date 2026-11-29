@@ -194,24 +194,46 @@ function renderShared() {
 }
 
 // ------------------------------------------------------------------ family chat
-// info.chat = [{ id, who, mine, emoji, color, text, at }] from the server; a message goes out as the launcher action
-// { action: 'chat', text }. The card only shows when the server sends a chat list.
-let seenChat = null; // the newest message from someone else that the kid has seen (for the "New" tag)
+// info.chat = the family thread (everyone sees it); info.dm = this kid's private thread with a parent (only a parent
+// and this kid). Both are [{ id, who, mine, emoji, color, text, at }]. A message goes out as the launcher action
+// { action: 'chat', text, to } where to = 'dm' for the private thread or 'family' (the default). The card only shows
+// when the server sends a family thread. (An older server sends no dm; the private tab is hidden then.)
+let chatThread = 'family'; // which thread the dialog shows
+const seenChat = { family: null, dm: null }; // the newest message from someone else the kid has seen, per thread
+const threadMsgs = (info, t) => (Array.isArray(info[t === 'dm' ? 'dm' : 'chat']) ? info[t === 'dm' ? 'dm' : 'chat'] : []);
 const lastChatId = (chat) => { const m = chat.filter((c) => !c.mine); return m.length ? String(m[m.length - 1].id) : ''; };
 function renderChat(info) {
-  const has = Array.isArray(info.chat), chat = has ? info.chat : [];
+  const has = Array.isArray(info.chat), fam = has ? info.chat : [];
+  const hasDm = Array.isArray(info.dm), dm = hasDm ? info.dm : [];
   $('chatcard').classList.toggle('hidden', !has);
   const msg = (c) => `<div class="chat-msg ${c.mine ? 'mine' : ''}"><small><b>${esc(c.mine ? 'You' : c.who)}</b> · ${esc(timeOf(new Date(c.at)))}</small>${esc(c.text)}</div>`;
-  setHtml($('chat-peek'), chat.length ? chat.slice(-2).map(msg).join('') : '<div class="none">No messages yet. Say hi to your family.</div>');
-  const key = chat.map((c) => c.id).join();
+  // The home-screen peek always shows the family thread.
+  setHtml($('chat-peek'), fam.length ? fam.slice(-2).map(msg).join('') : '<div class="none">No messages yet. Say hi to your family.</div>');
+
+  // The private tab only shows when the server sends a dm thread.
+  $('chat-tabs').classList.toggle('hidden', !hasDm);
+  if (!hasDm && chatThread === 'dm') chatThread = 'family';
+  document.querySelectorAll('[data-chatthread]').forEach((b) => b.classList.toggle('on', b.dataset.chatthread === chatThread));
+  setText($('d-chat-h'), chatThread === 'dm' ? 'Just you and your grown-ups' : 'Family chat');
+  $('chat-in').placeholder = chatThread === 'dm' ? 'Message your grown-ups…' : 'Message your family…';
+
+  const chat = chatThread === 'dm' ? dm : fam;
+  const key = chatThread + '|' + chat.map((c) => c.id).join();
   const list = $('chat-list');
   if (list.dataset.key !== key) {
     list.dataset.key = key;
-    setHtml(list, chat.length ? chat.map(msg).join('') : '<div class="none">No messages yet.</div>');
+    const empty = chatThread === 'dm' ? 'No messages yet. This chat is just for you and your grown-ups.' : 'No messages yet.';
+    setHtml(list, chat.length ? chat.map(msg).join('') : `<div class="none">${empty}</div>`);
     list.scrollTop = list.scrollHeight;
   }
-  if (seenChat === null || $('d-chat').classList.contains('show')) seenChat = lastChatId(chat);
-  $('chat-new').classList.toggle('hidden', lastChatId(chat) === seenChat);
+  // "New" per thread: unseen until first load, or until the kid is looking at that thread in the open dialog.
+  const open = $('d-chat').classList.contains('show');
+  for (const [t, msgs] of [['family', fam], ['dm', dm]]) {
+    if (seenChat[t] === null || (open && chatThread === t)) seenChat[t] = lastChatId(msgs);
+    $('chat-new-' + t).classList.toggle('hidden', lastChatId(msgs) === seenChat[t]);
+  }
+  // The card's "New" tag lights for either thread.
+  $('chat-new').classList.toggle('hidden', lastChatId(fam) === seenChat.family && lastChatId(dm) === seenChat.dm);
 }
 
 // ------------------------------------------------------------------ time's up / bedtime / locked by a grown-up
@@ -394,6 +416,7 @@ document.addEventListener('click', (e) => {
     else askText(what);
     return;
   }
+  if (d.chatthread) { chatThread = d.chatthread; render(); const l = $('chat-list'); l.scrollTop = l.scrollHeight; if (!PHONE) setTimeout(() => $('chat-in').focus(), 50); return; }
   if (d.theme && t.closest('#d-themes')) { setLook(d.theme); return; }
   if (d.power) { power(d.power); return; }
   if (d.win) { send({ cmd: 'switch', id: d.win }); return; }
@@ -429,7 +452,7 @@ document.addEventListener('click', (e) => {
     case 'chat': {
       const v = $('chat-in').value.trim();
       if (!v) return;
-      send({ cmd: 'act', act: { action: 'chat', text: v } });
+      send({ cmd: 'act', act: { action: 'chat', text: v, to: chatThread } });
       $('chat-in').value = '';
       break;
     }
@@ -644,7 +667,7 @@ function demoHandle(msg) {
   if (msg.cmd === 'pin') onMessage({ type: 'pin', ok: msg.code === '1234', message: 'That PIN isn’t right (preview: 1234).' });
   else if (msg.cmd === 'dialog') showDialog(msg.name);
   else if (msg.cmd === 'act' && msg.act.action === 'look') { S.launcher.settings.theme = msg.act.theme; render(); }
-  else if (msg.cmd === 'act' && msg.act.action === 'chat') { S.launcher.info.chat.push({ id: String(Date.now()), who: 'You', mine: true, text: msg.act.text, at: new Date().toISOString() }); render(); }
+  else if (msg.cmd === 'act' && msg.act.action === 'chat') { const t = msg.act.to === 'dm' ? 'dm' : 'chat'; (S.launcher.info[t] = S.launcher.info[t] || []).push({ id: String(Date.now()), who: 'You', mine: true, text: msg.act.text, at: new Date().toISOString() }); render(); }
   else if (msg.cmd === 'call' || msg.cmd === 'emergency') toast('(preview) The phone would call now.');
   else if (msg.cmd === 'texts') toast('(preview) Texts would open now.');
   else if (msg.cmd === 'camera' || msg.cmd === 'movies') toast(`(preview) ${msg.cmd === 'camera' ? 'The camera' : 'Movie Maker'} would open now.`);
@@ -678,6 +701,7 @@ if (MODE === 'preview') {
         kid: { id: 'k1', name: 'Ava' }, bedtimeText: PHONE ? 'Bed 8:00' : 'Bedtime at 8:00 pm', choreMinutes: 15,
         chores: [{ id: 'c1', title: 'Make your bed', status: 'done', minutes: 15 }, { id: 'c2', title: 'Feed the dog', status: 'waiting', minutes: 15 }, { id: 'c3', title: 'Empty the dishwasher', status: 'todo', minutes: 15 }],
         chat: [{ id: 'm1', who: 'Mom', text: 'Dinner at 6!', at: iso(30) }, { id: 'm2', who: 'Max', text: 'Can we play after homework?', at: iso(20) }],
+        dm: [{ id: 'd1', who: 'Mom', text: 'How was your day, sweetheart?', at: iso(25) }, { id: 'd2', who: 'Ava', mine: true, text: 'Good! Can we talk about the sleepover?', at: iso(15) }],
       },
     },
     tiles: {},
