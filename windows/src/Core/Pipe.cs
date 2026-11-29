@@ -31,6 +31,9 @@ public sealed class PipeReply
     public StatusDto? Status { get; set; }
     /// <summary>"launcher": everything the launcher page shows.</summary>
     public LauncherView? Launcher { get; set; }
+    /// <summary>"status": a parent is viewing or controlling this PC right now (the screen-sharing helper is running).
+    /// Drives the quiet indicator in the kid's session; always reflects the live helper, so it can't be switched off.</summary>
+    public bool Remote { get; set; }
 }
 
 /// <summary>The launcher page's data: the rules from the last sync plus chores and the family chat (from the server).</summary>

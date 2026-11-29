@@ -81,6 +81,36 @@ internal static class Sessions
         }
     }
 
+    /// <summary>
+    /// Starts a program inside a Windows session as the signed-in user (the same way <see cref="LaunchUi"/> starts the
+    /// screen program: the user's token on winsta0\default, so the program sees the interactive desktop). Returns the
+    /// new process id, or 0 if it couldn't be started. Used to run the remote-desktop helper in the kid's session so it
+    /// can capture the screen and inject input (windows/REMOTE.md).
+    /// </summary>
+    public static int LaunchInSession(int sessionId, string exe, string args)
+    {
+        if (!File.Exists(exe)) { Log.Write("The program is missing: " + exe); return 0; }
+        if (!Native.WTSQueryUserToken(sessionId, out var token)) { Log.Write("WTSQueryUserToken failed " + Marshal.GetLastWin32Error()); return 0; }
+        IntPtr env = IntPtr.Zero;
+        try
+        {
+            Native.CreateEnvironmentBlock(out env, token, false);
+            var si = new Native.STARTUPINFO { lpDesktop = "winsta0\\default" };
+            si.cb = Marshal.SizeOf(si);
+            var cmd = ("\"" + exe + "\" " + args).Trim();
+            var ok = Native.CreateProcessAsUser(token, null, cmd, IntPtr.Zero, IntPtr.Zero, false, Native.CREATE_UNICODE_ENVIRONMENT, env, Paths.InstallDir, ref si, out var pi);
+            if (!ok) { Log.Write("CreateProcessAsUser failed " + Marshal.GetLastWin32Error()); return 0; }
+            Native.CloseHandle(pi.hProcess);
+            Native.CloseHandle(pi.hThread);
+            return pi.dwProcessId;
+        }
+        finally
+        {
+            if (env != IntPtr.Zero) Native.DestroyEnvironmentBlock(env);
+            Native.CloseHandle(token);
+        }
+    }
+
     public static string? ImagePath(int pid)
     {
         var h = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);

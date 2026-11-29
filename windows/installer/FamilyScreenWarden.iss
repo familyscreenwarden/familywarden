@@ -61,6 +61,9 @@ FinishedLabelNoIcons=Next: set up this PC. You'll need the code from the parent 
 ClickFinish=Click Finish to close this window.
 
 [Files]
+; Everything the build put in out\: the service (ScreenWarden.exe), the screen program (ScreenWardenUi.exe), the
+; launcher/setup pages and fonts, and the remote-desktop helper (ScreenWardenRemoteHelper.exe), which CI builds from
+; the pinned Apex RMM agent (windows/REMOTE.md). All land in {app}.
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -91,6 +94,7 @@ var
 begin
   Exec(ExpandConstant('{sys}\sc.exe'), 'stop ScreenWarden', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ScreenWardenUi.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ScreenWardenRemoteHelper.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(2500);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ScreenWarden.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';

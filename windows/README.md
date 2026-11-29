@@ -27,7 +27,28 @@ Windows 10 (version 1809 or newer) and Windows 11, 64-bit.
   minutes, add time, lock now, change the colours, update now. Without internet, an emergency code from the parent
   console works instead of the PIN.
 - **Chores and family chat** are on the launcher: "Earn more time" and "Family chat".
+- **Remote desktop.** From the parent console a parent can view, or take control of, the kid's screen (see below).
 - **It updates itself** when nobody is using the PC.
+
+## Remote desktop (for parents)
+
+From the parent console you can watch what is on a kid's PC, and switch to taking control (mouse and keyboard) when
+you need to help. It works while the kid is signed in and the PC is online.
+
+- **Start it from the console:** open the PC and choose to view or control it. The PC picks the session up within a
+  couple of seconds and starts sharing its screen. You can switch between **view** and **control** at any time; in
+  view mode nothing you do touches the PC.
+- **The kid always sees it.** Whenever a session is live, the kid's PC shows a small tray icon (the Warden shield) the
+  whole time, and a message pops up when you connect ("A parent connected to this PC"). **This cannot be turned off** —
+  there is no setting, and it shows in both view and control mode. It is there so screen-sharing is never secret.
+- **Ending it.** Close the viewer in the console, or the kid signs out, and the session ends and the indicator goes
+  away. A session also ends on its own after a set time.
+
+Behind the scenes the PC runs a small bundled helper (`ScreenWardenRemoteHelper.exe`) that streams the screen to the
+server; the console is the other end. Nothing is recorded. How it works for developers is in
+[REMOTE.md](REMOTE.md). Like the rest of the app, the helper is not code-signed yet, so Windows SmartScreen and
+Microsoft Defender may flag a screen-sharing tool on a brand-new install until the build is signed; it is installed
+alongside the service from the same installer, so once you have trusted the installer there is nothing extra to allow.
 
 What the app asks of the server is in [SERVER-CONTRACT.md](SERVER-CONTRACT.md). How it came to be is in
 [PORTING-NOTES.md](PORTING-NOTES.md).
@@ -117,6 +138,11 @@ iscc /DAppVersion=1.0.0 /DSourceDir=..\out installer\FamilyScreenWarden.iss
 
 That makes `dist\FamilyScreenWarden-Setup.exe`. The launcher page is taken from `../launcher` at build time (there is
 no copy of it in this folder), so build from a checkout of the whole repo.
+
+The remote-desktop helper (`ScreenWardenRemoteHelper.exe`) is not in this folder and is not built by the commands
+above. CI builds it from a pinned upstream agent and drops it into `out\` so the installer bundles it (see
+[REMOTE.md](REMOTE.md) and the workflow for the source and pinned commit). A local installer built with the commands
+above will simply not include it.
 
 GitHub Actions does all of this on every push that touches `windows/` or `launcher/`
 (`.github/workflows/windows.yml`); the installer is an artifact of the run. The version is `VERSION` plus the run

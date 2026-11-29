@@ -3,11 +3,21 @@
 This describes how the Windows service starts and reports a **remote desktop** session so a signed-in parent can
 view and control a kid's PC from the console at `app.familyscreenwarden.com`.
 
-The screen-capture/input **helper** that the service runs is **Apex's desktop helper**, taken unchanged from
-`/home/claude/hardynetworks/apex-rmm/desktop` and built with `desktop/build.ps1` (the owner authorized this reuse).
-The server speaks **the same wire protocol as Apex RMM** between helper and viewer, so the bundled helper and the
-reused viewer work against the Warden server without changes. The service's only new jobs are: receive the start
-instruction, launch the helper with the right arguments, keep the quiet indicator up, and report when it ends.
+The screen-capture/input **helper** that the service runs is **Apex's agent** (the owner authorized this reuse). The
+server speaks **the same wire protocol as Apex RMM** between helper and viewer, so the bundled helper and the reused
+viewer work against the Warden server without changes. The service's only new jobs are: receive the start instruction,
+launch the helper with the right arguments, keep the quiet indicator up, and report when it ends.
+
+> **Build correction (stage two).** An earlier draft of this doc said to build the helper from `apex-rmm/desktop` with
+> `desktop/build.ps1`. **That is wrong and was not done.** `apex-rmm/desktop` is Apex's WebView2 *dashboard viewer* — it
+> does not capture the screen. The screen-capture/input code is the `internal/agent/desktop` package, whose only entry
+> point is the **`cmd/apex-agent`** binary run as `apex-agent desktop --url … --session … --token …` (see
+> `cmd/apex-agent/main.go` → `desktop.Run`). CI therefore builds **`./cmd/apex-agent`** (root module, `go.mod` go 1.24,
+> **CGO not required** — capture/injection go through lazy system DLLs + `purego`), for windows/amd64, renamed to
+> **`ScreenWardenRemoteHelper.exe`**. Pinned commit: **`241a48357fc149571be7dde2af24a27696a42b5f`**
+> (`hardynetworks/apex-rmm`, branch `main`). `SIGNING.md`/`desktop/build.ps1` describe the *viewer* release and do not
+> apply to this binary; the helper is signed only when the rest of the Windows build is (currently unsigned — see
+> `.github/workflows/windows.yml`).
 
 The service does **not** need to understand the frame/input protocol — the helper does. The service only wires the
 helper to the relay.
@@ -42,10 +52,12 @@ The service already polls `POST /api/warden/sync` with its device bearer token. 
 
 ## 2. Launching the helper
 
-For each new `sessionId`, run the bundled Apex desktop helper. The helper dials the relay itself; the service only
-passes it the server URL, the session id and the token. Apex's helper takes these as (see
-`apex-rmm/internal/agent/desktop/session.go`, `func Run(server, session, token string)`): it appends
-`?session=<id>&token=<token>` to the server URL and opens the WebSocket. So the service launches the helper with:
+For each new `sessionId`, run the bundled helper (`ScreenWardenRemoteHelper.exe`, the pinned `cmd/apex-agent` build).
+The service runs it as `ScreenWardenRemoteHelper.exe desktop --url <url> --session <id> --token <token>`. The helper
+dials the relay itself; the service only passes it the server URL, the session id and the token. The `desktop`
+subcommand takes these to `func Run(server, session, token string)` (see
+`apex-rmm/internal/agent/desktop/session.go`): it appends `?session=<id>&token=<token>` to the server URL and opens
+the WebSocket. So the service launches the helper with:
 
 - **server/URL** = `remote.url` (e.g. `wss://app.familyscreenwarden.com/api/remote/host`)
 - **session** = `remote.sessionId`
@@ -108,14 +120,21 @@ single session is capped at 2 hours; after that the server closes both sockets.
 
 ## Still open
 
-- **The real helper has not been run end-to-end here.** This environment has no Windows helper; the server relay
-  and protocol were validated against a Node **stub helper** (`server/test/stub-helper.mjs`) that streams
-  solid-fill + JPEG tile frames. Real H.264, clipboard/file transfer and input injection still need a real
-  Apex helper build and a real Windows PC to confirm against this relay.
-- **Bundling the helper** (adding Apex's `desktop` build output to the Warden installer, built via
-  `desktop/build.ps1`, including the OpenH264 download the helper does at runtime) is a later stage.
-- **Launching in the interactive session** on Windows (session 0 → active console session, elevation) is the
-  service's responsibility and is not yet implemented here.
+- **The real helper has not been run end-to-end here.** This environment has no Windows helper and no Go/.NET
+  toolchain; the server relay and protocol were validated against a Node **stub helper**
+  (`server/test/stub-helper.mjs`) that streams solid-fill + JPEG tile frames. Real H.264, clipboard/file transfer and
+  input injection still need the real helper build on a real Windows PC to confirm against this relay. Nothing in the
+  service/CI changes was run; the Go build succeeding, the helper↔relay handshake, capture, injection, the indicator
+  and signing are all unverified until CI and a real PC run.
+- **Bundling the helper** is now done in CI (`.github/workflows/windows.yml`): it checks out `hardynetworks/apex-rmm`
+  at the pinned SHA, builds `./cmd/apex-agent` for windows/amd64 into `out\ScreenWardenRemoteHelper.exe`, and the Inno
+  Setup installer (which copies all of `out\`) bundles it. The helper downloads OpenH264 from Cisco at runtime as Apex
+  does (falling back to JPEG tiles if that fails); nothing extra is bundled for it.
+- **Launching in the interactive session** is implemented: `Sessions.LaunchInSession` starts the helper as the
+  signed-in user on `winsta0\default` (the same path `Sessions.LaunchUi` uses for the screen program), via
+  `RemoteDesktop`/`KidWorker`. The service runs as SYSTEM; the helper runs as the kid so it can see the kid's desktop.
+  Capturing the UAC secure desktop / lock screen (which Apex gets by running the helper as SYSTEM in the session) is
+  **not** done here — a view-only limitation to confirm on a real PC.
 - Apex's protocol also offers a **direct WebRTC path** (`rtc-offer`/`rtc-answer`) for lower latency. The Warden
   relay currently carries everything over the relay only; the viewer advertises relay-only, so WebRTC is not used.
   Adding a TURN/STUN path later would not change this contract.

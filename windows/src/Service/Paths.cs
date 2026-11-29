@@ -10,6 +10,8 @@ internal static class Paths
     public static string ConfigFile => Path.Combine(DataDir, "config.json");
     public static string LogFile => Path.Combine(DataDir, "log.txt");
     public static string UiExe => Path.Combine(InstallDir, "ScreenWardenUi.exe");
+    /// <summary>The bundled screen-sharing helper for remote desktop (windows/REMOTE.md). Built and pinned in CI.</summary>
+    public static string RemoteHelperExe => Path.Combine(InstallDir, "ScreenWardenRemoteHelper.exe");
     public static string SystemRoot => Environment.GetFolderPath(Environment.SpecialFolder.Windows);
 }
 

@@ -101,6 +101,28 @@ public sealed class Snapshot
     /// <summary>Set by redeem responses only.</summary>
     public int? Minutes { get; set; }
     public string? AppKey { get; set; }
+    /// <summary>Remote desktop (windows/REMOTE.md): when a parent has started a session, the relay URL, single-use
+    /// token and mode for this PC's screen-sharing helper. Null the rest of the time.</summary>
+    public RemoteStart? Remote { get; set; }
+}
+
+/// <summary>
+/// The start instruction for a remote-desktop session (windows/REMOTE.md). The server sends it in the sync answer's
+/// <c>remote</c> field (camelCase: sessionId, url, token, mode, showIndicator) while a parent is waiting for the PC's
+/// helper to join, and re-sends it on every sync until the helper connects; the service ignores a SessionId it is
+/// already handling. ShowIndicator is always true and cannot be switched off.
+/// </summary>
+public sealed class RemoteStart
+{
+    public string SessionId { get; set; } = "";
+    /// <summary>The relay host socket, e.g. wss://app.familyscreenwarden.com/api/remote/host (no query).</summary>
+    public string Url { get; set; } = "";
+    /// <summary>A single-use secret for this session (not the device's long-term token).</summary>
+    public string Token { get; set; } = "";
+    /// <summary>"view" or "control". The server relay enforces it; the service passes it on so the helper/indicator can reflect it.</summary>
+    public string Mode { get; set; } = "control";
+    /// <summary>Always true: the quiet indicator is mandatory and non-defeatable.</summary>
+    public bool ShowIndicator { get; set; } = true;
 }
 
 public sealed class BrowseRequest { public string Id { get; set; } = ""; public string Path { get; set; } = ""; }

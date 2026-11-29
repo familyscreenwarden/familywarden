@@ -8,7 +8,11 @@ name: Windows app
 #
 # Signing: none yet. The installer and the programs are not code-signed, so Windows SmartScreen warns on the first
 #   run (windows/README.md says so). When a code-signing certificate exists, sign out\*.exe before the Installer step
-#   and dist\FamilyScreenWarden-Setup.exe after it.
+#   and dist\FamilyScreenWarden-Setup.exe after it. The remote-desktop helper (out\ScreenWardenRemoteHelper.exe) is
+#   built into out\ before that step, so a future "sign out\*.exe" covers it on the same secret/path as everything else.
+# Remote-desktop helper: built here from the owner's own Apex RMM repo, pinned to a fixed commit (see the build step and
+#   windows/REMOTE.md), for windows/amd64, renamed ScreenWardenRemoteHelper.exe (no Apex branding in the name/metadata).
+#   Cross-repo checkout needs a PAT in the APEX_RMM_TOKEN secret (read access to hardynetworks/apex-rmm).
 # Publishing: variable WARDEN_SERVER_URL (e.g. https://app.familyscreenwarden.com) and secret PUBLISH_TOKEN
 #   (the server's PUBLISH_TOKEN), the same two the Android app uses.
 # Version: windows/VERSION (major.minor) + the run number, e.g. 1.0.12.
@@ -71,12 +75,37 @@ jobs:
         run: dotnet publish src/Service/FamilyScreenWarden.Service.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.v.outputs.version }} -o out
       - name: Publish the screen program (launcher, lock screen, setup wizard)
         run: dotnet publish src/Ui/FamilyScreenWarden.Ui.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.v.outputs.version }} -o out
+      # The remote-desktop helper is the owner's own Apex RMM agent, built here from a pinned commit and renamed. It is
+      # NOT vendored into this repo; CI checks it out read-only and builds only the windows/amd64 binary into out\ so the
+      # installer (which copies everything in out\) bundles it next to the service and screen program. See windows/REMOTE.md.
+      - name: Check out the remote-desktop helper source (Apex RMM, pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: hardynetworks/apex-rmm
+          ref: 241a48357fc149571be7dde2af24a27696a42b5f
+          token: ${{ secrets.APEX_RMM_TOKEN || github.token }}
+          path: apex-rmm
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: apex-rmm/go.mod
+      - name: Build the remote-desktop helper (ScreenWardenRemoteHelper.exe)
+        shell: pwsh
+        working-directory: ${{ github.workspace }}/apex-rmm
+        run: |
+          # No CGO: the agent captures the screen and injects input through lazy system DLLs / purego, so a plain
+          # cross-build works (the same CGO_ENABLED=0 the upstream desktop build uses). cmd/apex-agent is the helper
+          # entry point; the service runs it as `… desktop --url … --session … --token …` (REMOTE.md §2).
+          $env:GOOS = "windows"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
+          go build -trimpath -ldflags "-s -w" -o "${{ github.workspace }}\windows\out\ScreenWardenRemoteHelper.exe" ./cmd/apex-agent
+          if ($LASTEXITCODE -ne 0) { throw "helper build failed" }
+          Get-ChildItem "${{ github.workspace }}\windows\out\ScreenWardenRemoteHelper.exe" | Format-Table Name, Length
       - name: Check what goes into the installer
         shell: bash
         run: |
           # The launcher page comes from the repo's launcher/ folder (not a copy inside windows/), and the setup
           # wizard uses the launcher's fonts: both must have landed next to the programs.
-          for f in out/ScreenWarden.exe out/ScreenWardenUi.exe out/launcher/index.html out/launcher/launcher.js out/launcher/launcher.css out/launcher/fonts/inter-latin-400-normal.woff2 out/wizard/index.html out/wizard/fonts/inter-latin-400-normal.woff2 out/wizard/fonts/space-grotesk-latin-600-normal.woff2; do
+          for f in out/ScreenWarden.exe out/ScreenWardenUi.exe out/ScreenWardenRemoteHelper.exe out/launcher/index.html out/launcher/launcher.js out/launcher/launcher.css out/launcher/fonts/inter-latin-400-normal.woff2 out/wizard/index.html out/wizard/fonts/inter-latin-400-normal.woff2 out/wizard/fonts/space-grotesk-latin-600-normal.woff2; do
             if [ ! -f "$f" ]; then echo "::error::$f is missing from the build."; exit 1; fi
           done
       - name: Installer
