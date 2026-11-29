@@ -6,6 +6,7 @@ import { withTransaction } from '../db';
 import { mediaFile, removeFile } from '../files';
 import { removeKidMediaDir } from '../media';
 import { Body, HttpError, isUuid, notFound } from '../http';
+import { pcCategory } from '../pc';
 import { addDays, isClock, lastDays, localTime, statusText } from '../rules';
 import {
   appJson,
@@ -475,7 +476,8 @@ export function parentRoutes(ctx: Ctx): Router {
     const count = await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM devices WHERE account_id = $1', [acc.id]);
     if ((count.rows[0]?.n ?? 0) >= MAX_DEVICES) throw new HttpError(400, `A family can have at most ${MAX_DEVICES} devices.`);
     // Old unused codes for this account are of no use any more.
-    await pool.query('DELETE FROM pairing_codes WHERE account_id = $1 AND (expires_at < now() OR used_at IS NOT NULL)', [acc.id]);
+    // (A setup code a PC used stays until it runs out: its wizard may be run again on that same PC.)
+    await pool.query('DELETE FROM pairing_codes WHERE account_id = $1 AND (expires_at < now() OR (used_at IS NOT NULL AND machine_id IS NULL))', [acc.id]);
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = randomPairingCode();
       const inserted = await pool.query<{ expires_at: Date }>(
@@ -614,10 +616,12 @@ export function parentRoutes(ctx: Ctx): Router {
         }
         if (!known) {
           await db.query(
-            `INSERT INTO apps (account_id, kid_id, kind, platform, identifier, name, allowed)
-             VALUES ($1, $2, $3, $4, $5, $6, true)
+            `INSERT INTO apps (account_id, kid_id, kind, platform, identifier, name, allowed, category)
+             VALUES ($1, $2, $3, $4, $5, $6, true, $7)
              ON CONFLICT (kid_id, kind, identifier) DO UPDATE SET allowed = true`,
-            [acc.id, request.kid_id, request.kind, platform, identifier, request.detail || identifier],
+            // A program a PC asked for is sorted into a folder by a first guess at its kind.
+            [acc.id, request.kid_id, request.kind, platform, identifier, request.detail || identifier,
+              request.kind === 'app' && platform === 'windows' ? pcCategory(request.detail || identifier, identifier) : 'other'],
           );
         }
       }

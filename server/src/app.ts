@@ -12,8 +12,9 @@ import { compatRoutes } from './routes/compat';
 import { deviceRoutes } from './routes/device';
 import { levelRoutes } from './routes/levels';
 import { parentRoutes } from './routes/parent';
+import { pcRoutes } from './routes/pc';
 import { apkUpload, phoneRoutes } from './routes/phone';
-import { latestReleaseRoute, publishRelease } from './releases';
+import { latestReleaseRoute, latestWindowsReleaseRoute, publishRelease, publishWindowsRelease } from './releases';
 import { StripeClient } from './stripe';
 
 export interface AppOptions {
@@ -88,6 +89,9 @@ export function createApp(options: AppOptions): express.Express {
   // The kids' Android app, published by GitHub Actions: the body is the APK, so this also comes before the JSON parser.
   app.post('/internal/android/publish', publishRelease(ctx));
   app.get('/internal/android/latest', latestReleaseRoute(ctx));
+  // The kids' Windows app, published the same way: the body is the installer.
+  app.post('/internal/windows/publish', publishWindowsRelease(ctx));
+  app.get('/internal/windows/latest', latestWindowsReleaseRoute(ctx));
 
   // A broad per-address limit against runaway clients; the tight limits live on the single routes.
   const perIp = new RateLimiter(ctx.ipLimits.api, 60 * 1000);
@@ -129,7 +133,7 @@ export function createApp(options: AppOptions): express.Express {
   app.use('/api', express.json({ limit: '100kb' }));
 
   app.use('/api/device', deviceRoutes(ctx));
-  // The kid-device API: what the kids' Android app (and later the Windows app) speaks.
+  // The kid-device API: what the kids' Android app and the kids' Windows app speak.
   app.use('/api/warden', compat.warden);
   app.use('/api/android', compat.android);
   app.use('/api/warden', (_req: Request, _res: Response) => {
@@ -142,7 +146,7 @@ export function createApp(options: AppOptions): express.Express {
   // Everything below needs a signed-in parent. Billing stays open to locked accounts; the rest answers 402.
   app.use('/api', requireAccount(ctx));
   app.use('/api', billingRoutes(ctx));
-  app.use('/api', requireUnlocked, parentRoutes(ctx), phoneRoutes(ctx), compat.mediaParent, levelRoutes(ctx), compat.locationParent);
+  app.use('/api', requireUnlocked, parentRoutes(ctx), phoneRoutes(ctx), pcRoutes(ctx), compat.mediaParent, levelRoutes(ctx), compat.locationParent);
 
   app.use('/api', (_req: Request, _res: Response) => {
     throw new HttpError(404, 'That address does not exist.');

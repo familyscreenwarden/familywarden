@@ -278,17 +278,17 @@ function whereLabel(a: Pick<KidApp, 'kind' | 'platform'>): string {
   return a.platform === 'windows' ? 'PC' : a.platform === 'android' ? 'Phone' : 'Any device';
 }
 
-function limitValue(a: Pick<KidApp, 'free' | 'limitMinutes'>): string {
+export function limitValue(a: Pick<KidApp, 'free' | 'limitMinutes'>): string {
   return a.free ? 'free' : a.limitMinutes == null ? 'none' : String(a.limitMinutes);
 }
 
-function limitPatch(value: string): { free: boolean; limitMinutes: number | null } {
+export function limitPatch(value: string): { free: boolean; limitMinutes: number | null } {
   if (value === 'free') return { free: true, limitMinutes: null };
   if (value === 'none') return { free: false, limitMinutes: null };
   return { free: false, limitMinutes: Number(value) };
 }
 
-function LimitOptions({ current }: { current: number | null }) {
+export function LimitOptions({ current }: { current: number | null }) {
   return (
     <>
       <option value="none">No own limit</option>

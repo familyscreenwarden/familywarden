@@ -1,12 +1,14 @@
 /**
- * The kid-device API: what the kids' Android app (and, later, the Windows app) speaks.
+ * The kid-device API: what the kids' Android app and the kids' Windows app speak.
  *
  *   /api/warden    setup/check, sync, launcher, launcher/act, pin, redeem     (shared by phones and PCs)
+ *                  pair, setup/pair, request, download, setup/<code>          (Windows PCs)
  *   /api/android   pair, request, friend, apk/:installId, download, get, text-media/:msgId/:mediaId,
  *                  media and media/:phoneId/deleted|link|family-screen (routes/media.ts)
  *
  * Words in the JSON and what they are here: "member" = kid, "computer" = device, setup code = pairing code,
- * app "key" = the id of the app's row, "exes" = its identifier (an Android package name).
+ * app "key" = the id of the app's row, "exes" = its identifier (an Android package name, or a PC's program names).
+ * A Windows PC is one device per kid on it (each kid's Windows account has its own token), tied by `machineId`.
  * Family chat goes through the launcher routes (launcher → `chat`, launcher/act → action "chat").
  */
 import crypto from 'node:crypto';
@@ -42,10 +44,22 @@ import {
   requireUploadMarker,
 } from '../media';
 import { onList } from '../levels';
-import { downloadRelease, latestRelease } from '../releases';
+import {
+  exeName,
+  fromWizardBedtime,
+  isWindowsUser,
+  nameFromExe,
+  readBlocked,
+  readInstalled,
+  readLive,
+  shutdownPending,
+  wizardBedtime,
+} from '../pc';
+import { WINDOWS_INSTALLER_NAME, downloadRelease, downloadWindowsRelease, latestRelease, latestWindowsRelease, windowsUpdate } from '../releases';
 import { allowedHosts, cleanHost, webFor } from './levels';
 import { locationExtras, locationRoutes } from './location';
 import { mediaRoutes } from './media';
+import { lockdownJson, notePcSync, pcSyncExtras } from './pc';
 import { localTime, type RuleKid } from '../rules';
 import {
   loadKidStates,
@@ -62,6 +76,9 @@ const LAYOUTS = ['bright', 'gamer', 'glass'] as const;
 const THEMES = ['galaxy', 'ocean', 'jungle', 'sunset'] as const;
 const WARN_MINUTES = [10, 5];
 const MAX_PENDING_REQUESTS = 5;
+const MAX_DEVICES = 50;
+/** How many Windows accounts one PC may link to kids in one go. */
+const MAX_KIDS_PER_PC = 12;
 export const TEXT_KEEP_DAYS = 90;
 /** Family chat: how long one message may be, and how many a kid may send in a minute. */
 export const CHAT_MAX_LENGTH = 300;
@@ -198,10 +215,12 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
   interface CodeRow {
     code: string;
     account_id: string;
-    kid_id: string;
+    /** Null: a setup code for a whole PC (the wizard picks the kids). */
+    kid_id: string | null;
     platform: string;
     used_at: Date | null;
     machine_id: string | null;
+    pc_name: string | null;
     minutes_left: number;
   }
 
@@ -211,7 +230,7 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
     const code = normalizePairingCode(typeof raw === 'string' ? raw : '');
     if (!isPairingCode(code)) throw new HttpError(400, BAD_CODE);
     const found = await db.query<CodeRow>(
-      `SELECT code, account_id, kid_id, platform, used_at, machine_id,
+      `SELECT code, account_id, kid_id, platform, used_at, machine_id, pc_name,
               GREATEST(0, CEIL(EXTRACT(EPOCH FROM (expires_at - now())) / 60))::int AS minutes_left
          FROM pairing_codes WHERE code = $1 AND expires_at > now()${lock ? ' FOR UPDATE' : ''}`,
       [code],
@@ -222,22 +241,37 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
     return row;
   }
 
+  /** A kid as the setup wizard shows it: the look, lock-downs, SafeSearch and bedtime the kid has now. */
+  function wizardKid(k: KidRow): Record<string, unknown> {
+    return {
+      id: k.id,
+      name: k.name,
+      color: k.color,
+      avatar: null,
+      launcher: { enabled: k.pc_launcher, layout: k.launcher_layout, theme: k.launcher_theme, lookLocked: k.launcher_look_locked },
+      lockdown: lockdownJson(k),
+      safeSearch: { search: k.safe_search, youTube: k.youtube_restricted },
+      bedtime: wizardBedtime(k),
+    };
+  }
+
   warden.post('/setup/check', async (req, res) => {
     if (!setupPerIp.take(req.ip ?? 'unknown')) throw new HttpError(429, 'Too many tries. Please wait 15 minutes.');
     const hit = await findCode(pool, new Body(req.body).raw('code'), false);
     const owner = await pool.query<{ email: string }>('SELECT email FROM accounts WHERE id = $1', [hit.account_id]);
-    const kid = await pool.query<{ id: string; name: string; color: string }>('SELECT id, name, color FROM kids WHERE id = $1 AND account_id = $2', [
-      hit.kid_id,
-      hit.account_id,
-    ]);
-    const k = kid.rows[0];
+    // A code for one kid shows that kid only; a PC code shows the family's kids, and only that family's.
+    const kids = hit.kid_id
+      ? await pool.query<KidRow>('SELECT * FROM kids WHERE id = $1 AND account_id = $2', [hit.kid_id, hit.account_id])
+      : await pool.query<KidRow>('SELECT * FROM kids WHERE account_id = $1 ORDER BY created_at, id', [hit.account_id]);
+    const k = kids.rows[0];
     if (!k) throw new HttpError(400, BAD_CODE);
     res.json({
       family: owner.rows[0]?.email ?? 'Family Screen Warden',
-      name: `${k.name}'s ${hit.platform === 'android' ? 'phone' : 'PC'}`,
-      oneKid: true,
+      name: hit.kid_id ? `${k.name}'s ${hit.platform === 'android' ? 'phone' : 'PC'}` : (hit.pc_name ?? 'Kids PC'),
+      oneKid: hit.kid_id !== null,
       minutesLeft: hit.minutes_left,
-      kids: [{ id: k.id, name: k.name, color: k.color, avatar: null }],
+      // The wizard's extras are a PC's; a phone's setup gets the short form it always got.
+      kids: kids.rows.map((x) => (hit.platform === 'windows' ? wizardKid(x) : { id: x.id, name: x.name, color: x.color, avatar: null })),
     });
   });
 
@@ -256,7 +290,7 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
       const hit = await findCode(db, body.raw('code'), true);
       if (hit.platform !== 'android') throw new HttpError(400, 'That code was made for a Windows PC. Ask a parent for a phone code.');
       if (hit.used_at && hit.machine_id !== machineId) throw new HttpError(409, 'That code was already used on another phone. Ask a parent for a new one.');
-      if (!isUuid(memberId) || memberId.toLowerCase() !== hit.kid_id) throw new HttpError(400, 'That code is for another kid.');
+      if (!hit.kid_id || !isUuid(memberId) || memberId.toLowerCase() !== hit.kid_id) throw new HttpError(400, 'That code is for another kid.');
       const kid = await db.query<{ id: string; name: string }>('SELECT id, name FROM kids WHERE id = $1 AND account_id = $2', [hit.kid_id, hit.account_id]);
       const k = kid.rows[0];
       if (!k) throw new HttpError(400, BAD_CODE);
@@ -296,6 +330,166 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
       resetHour: 0,
       warnMinutes: WARN_MINUTES,
     });
+  });
+
+  // ---------------------------------------------------------------- Windows PCs: pair one kid, or a whole PC
+
+  /** A PC's own place for one kid: a new device row, or the one this kid already has on this PC (its history stays). */
+  async function linkPc(
+    db: Db,
+    o: { accountId: string; kid: { id: string; name: string }; machineId: string | null; name: string; windowsUser: string | null; version: string | null; watchOnly: boolean | null },
+  ): Promise<{ deviceId: string; token: string; secret: string }> {
+    const token = randomToken();
+    const secret = crypto.randomBytes(32).toString('base64');
+    const again = o.machineId
+      ? await db.query<{ id: string }>(
+          "SELECT id FROM devices WHERE account_id = $1 AND kid_id = $2 AND machine_id = $3 AND platform = 'windows' ORDER BY created_at LIMIT 1",
+          [o.accountId, o.kid.id, o.machineId],
+        )
+      : null;
+    let deviceId = again?.rows[0]?.id;
+    if (deviceId) {
+      await db.query(
+        `UPDATE devices SET name = $2, windows_user = $3, token_hash = $4, unlock_secret = $5, unlock_counter = 0, paired_at = now(),
+                last_seen_at = now(), app_version = COALESCE($6, app_version), watch_only = $7
+          WHERE id = $1 AND account_id = $8`,
+        [deviceId, o.name, o.windowsUser, sha256Hex(token), secret, o.version, o.watchOnly, o.accountId],
+      );
+    } else {
+      const count = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM devices WHERE account_id = $1', [o.accountId]);
+      if ((count.rows[0]?.n ?? 0) >= MAX_DEVICES) throw new HttpError(400, `A family can have at most ${MAX_DEVICES} devices. Remove one in the parent console first.`);
+      const made = await db.query<{ id: string }>(
+        // clock_timestamp: several kids are linked in one transaction, and the console lists them in that order.
+        `INSERT INTO devices (account_id, kid_id, name, platform, app_version, token_hash, last_seen_at, machine_id, unlock_secret, paired_at, windows_user, watch_only, created_at)
+         VALUES ($1, $2, $3, 'windows', $4, $5, now(), $6, $7, now(), $8, $9, clock_timestamp()) RETURNING id`,
+        [o.accountId, o.kid.id, o.name, o.version, sha256Hex(token), o.machineId, secret, o.windowsUser, o.watchOnly],
+      );
+      deviceId = made.rows[0]?.id;
+    }
+    if (!deviceId) throw new Error('Insert returned no row');
+    return { deviceId, token, secret };
+  }
+
+  /** One kid's pairing code typed into the Windows app (no wizard): works once. */
+  warden.post('/pair', async (req, res) => {
+    if (!setupPerIp.take(req.ip ?? 'unknown')) throw new HttpError(429, 'Too many tries. Please wait 15 minutes.');
+    const body = new Body(req.body);
+    const version = body.nullableString('version', 'The app version', 40);
+    const result = await withTransaction(pool, async (db) => {
+      const hit = await findCode(db, body.raw('code'), true);
+      if (hit.platform !== 'windows') throw new HttpError(400, 'That code was made for a phone. Ask a parent for a PC code.');
+      if (!hit.kid_id) throw new HttpError(400, 'That code sets up a whole PC. Type it into the setup wizard of the Family Screen Warden app.');
+      if (hit.used_at) throw new HttpError(400, BAD_CODE);
+      const kid = await db.query<{ id: string; name: string }>('SELECT id, name FROM kids WHERE id = $1 AND account_id = $2', [hit.kid_id, hit.account_id]);
+      const k = kid.rows[0];
+      if (!k) throw new HttpError(400, BAD_CODE);
+      const name = `${k.name.split(' ')[0] ?? k.name}'s PC`.slice(0, 60);
+      const linked = await linkPc(db, { accountId: hit.account_id, kid: k, machineId: null, name, windowsUser: null, version, watchOnly: null });
+      await db.query('UPDATE pairing_codes SET used_at = now(), device_id = $2 WHERE code = $1', [hit.code, linked.deviceId]);
+      return { ...linked, name, kid: k };
+    });
+    res.json({
+      token: result.token,
+      secret: result.secret,
+      computerId: result.deviceId,
+      name: result.name,
+      member: { id: result.kid.id, name: result.kid.name },
+      resetHour: 0,
+      warnMinutes: WARN_MINUTES,
+    });
+  });
+
+  /**
+   * The setup wizard: links Windows accounts of this PC to kids, one device (and token) per kid, and keeps what was
+   * picked in the wizard (the launcher's look, lock-downs, SafeSearch, bedtime) as the kids' settings.
+   * A PC code may name any kid of its own family and no other; a one-kid code only that kid. The code works again
+   * only from the PC (`machineId`) that used it first. Kids taken off the PC in the wizard lose their place on it.
+   */
+  warden.post('/setup/pair', async (req, res) => {
+    if (!setupPerIp.take(req.ip ?? 'unknown')) throw new HttpError(429, 'Too many tries. Please wait 15 minutes.');
+    const body = new Body(req.body);
+    const machineId = body.string('machineId', 'The PC id', { max: 80 });
+    if (machineId.length < 8) throw new HttpError(400, 'The PC id is too short.');
+    const pcName = body.string('pcName', 'The PC name', { max: 60 });
+    const version = body.nullableString('version', 'The app version', 40);
+    const observe = body.raw('observeOnly');
+    const watchOnly = typeof observe === 'boolean' ? observe : null;
+    const safety = obj(body.raw('safety'));
+    const list = body.array('kids', 'The kids', MAX_KIDS_PER_PC);
+    if (list.length === 0) throw new HttpError(400, 'Pick at least one kid for this PC.');
+
+    const picks: Array<{ memberId: string; windowsUser: string; launcher: Record<string, unknown> | null; bedtime: ReturnType<typeof fromWizardBedtime> }> = [];
+    for (const raw of list) {
+      const item = obj(raw);
+      const memberId = item?.memberId;
+      if (!item || !isUuid(memberId)) throw new HttpError(400, 'One of the kids is not in this family.');
+      if (!isWindowsUser(item.windowsUser)) throw new HttpError(400, 'Each kid needs a Windows account.');
+      picks.push({ memberId: memberId.toLowerCase(), windowsUser: item.windowsUser.trim(), launcher: obj(item.launcher), bedtime: fromWizardBedtime(item.bedtime) });
+    }
+    if (new Set(picks.map((p) => p.memberId)).size !== picks.length) throw new HttpError(400, 'Each kid can have only one Windows account on a PC.');
+    if (new Set(picks.map((p) => p.windowsUser.toLowerCase())).size !== picks.length) throw new HttpError(400, 'Two kids cannot share one Windows account.');
+
+    const out = await withTransaction(pool, async (db) => {
+      const hit = await findCode(db, body.raw('code'), true);
+      if (hit.platform !== 'windows') throw new HttpError(400, 'That code was made for a phone. Ask a parent for a PC code.');
+      // Used before: it works again only from the same PC (the wizard run a second time, or after a failed step).
+      if (hit.used_at && hit.machine_id !== machineId) throw new HttpError(409, 'That code was already used on another PC. Ask a parent for a new one.');
+      const paired = [];
+      for (const p of picks) {
+        if (hit.kid_id && p.memberId !== hit.kid_id) throw new HttpError(400, 'That code is for one kid only. Ask a parent for a PC code to add more kids.');
+        // The kid must belong to the family that made the code: another family's kid is "not in this family".
+        const kid = await db.query<KidRow>('SELECT * FROM kids WHERE id = $1 AND account_id = $2 FOR UPDATE', [p.memberId, hit.account_id]);
+        const k = kid.rows[0];
+        if (!k) throw new HttpError(400, 'One of the kids is not in this family.');
+        const linked = await linkPc(db, { accountId: hit.account_id, kid: k, machineId, name: pcName, windowsUser: p.windowsUser, version, watchOnly });
+
+        // What was picked in the wizard becomes the kid's settings (they follow the kid to other devices).
+        const pick = <T extends string>(v: unknown, known: readonly T[]): T | null => (typeof v === 'string' && (known as readonly string[]).includes(v) ? (v as T) : null);
+        const flag = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+        await db.query(
+          `UPDATE kids SET
+              pc_launcher = COALESCE($3, pc_launcher), launcher_layout = COALESCE($4, launcher_layout),
+              launcher_theme = COALESCE($5, launcher_theme), launcher_look_locked = COALESCE($6, launcher_look_locked),
+              safe_search = COALESCE($7, safe_search), youtube_restricted = COALESCE($8, youtube_restricted),
+              pc_block_task_manager = COALESCE($9, pc_block_task_manager), pc_block_settings = COALESCE($10, pc_block_settings),
+              pc_block_store = COALESCE($11, pc_block_store), pc_block_command_line = COALESCE($12, pc_block_command_line)
+            WHERE id = $1 AND account_id = $2`,
+          [
+            k.id,
+            hit.account_id,
+            flag(p.launcher?.enabled),
+            pick(p.launcher?.layout, LAYOUTS),
+            pick(p.launcher?.theme, THEMES),
+            flag(p.launcher?.lookLocked),
+            flag(safety?.safeSearch),
+            flag(safety?.youtubeRestrict),
+            flag(safety?.taskManager),
+            flag(safety?.settings),
+            flag(safety?.store),
+            flag(safety?.commandLine),
+          ],
+        );
+        if (p.bedtime) {
+          await db.query(
+            `UPDATE kids SET bedtime_enabled = $3, bed_school_start = COALESCE($4, bed_school_start), bed_other_start = COALESCE($5, bed_other_start)
+              WHERE id = $1 AND account_id = $2`,
+            [k.id, hit.account_id, p.bedtime.enabled, p.bedtime.schoolStart, p.bedtime.otherStart],
+          );
+        }
+        paired.push({ memberId: k.id, name: k.name, windowsUser: p.windowsUser, computerId: linked.deviceId, token: linked.token, secret: linked.secret });
+      }
+      if (!hit.kid_id) {
+        // Kids taken off this PC in the wizard: their place on it goes (their time and reports stay with the kid).
+        await db.query("DELETE FROM devices WHERE account_id = $1 AND platform = 'windows' AND machine_id = $2 AND NOT (kid_id = ANY($3::uuid[]))", [
+          hit.account_id,
+          machineId,
+          picks.map((p) => p.memberId),
+        ]);
+      }
+      await db.query('UPDATE pairing_codes SET used_at = COALESCE(used_at, now()), machine_id = $2, pc_name = $3 WHERE code = $1', [hit.code, machineId, pcName]);
+      return paired;
+    });
+    res.json({ kids: out, resetHour: 0, warnMinutes: WARN_MINUTES });
   });
 
   // ---------------------------------------------------------------- the sync answer
@@ -352,6 +546,7 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
       pool.query<{ num: string }>('SELECT num FROM blocked_numbers WHERE kid_id = $1', [kid.id]),
       phone ? latestRelease(pool) : Promise.resolve(null),
     ]);
+    const pc = !phone ? { extras: await pcSyncExtras(pool, device), release: await latestWindowsRelease(pool) } : null;
 
     let general = 0;
     const appSeconds: Record<string, number> = {};
@@ -389,7 +584,7 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
           key: x.id,
           name: x.name,
           category: x.category,
-          exes: [x.identifier],
+          exes: [x.identifier, ...x.extra_identifiers],
           allowed: true,
           budgeted: false,
           limitMinutes: x.limit_minutes,
@@ -401,16 +596,19 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
       warnMinutes: WARN_MINUTES,
       requests: requests.rows.map(wireRequest),
       locked: account.paused_all || kid.locked,
-      shutdown: null,
-      shutdownCancel: null,
+      // Turn off (PCs): warn for 60 seconds, then shut down, once per id; and "Don't turn off" during the warning.
+      shutdown: pc && shutdownPending(device, Date.now()) ? { id: device.shutdown_id, at: device.shutdown_at?.toISOString() ?? null } : null,
+      shutdownCancel: pc && device.shutdown_cancel_id && device.shutdown_cancel_id === device.shutdown_id ? device.shutdown_cancel_id : null,
       voidUnlocks: voids.rows.map((v) => v.counter),
-      watchOnly: null,
+      // "Only watch" switched in the console (null: keep what was picked when the PC was set up).
+      watchOnly: pc ? device.watch_only : null,
       bedtime: bed ? { at: bed.at.toISOString(), until: bed.until.toISOString(), warnMinutes: WARN_MINUTES } : null,
-      fastSync: installs.rows.some((i) => i.recent),
+      fastSync: pc ? pc.extras.fastSync : installs.rows.some((i) => i.recent),
       safeSearch: { search: kid.safe_search, youTube: kid.youtube_restricted },
       // Safe browsing, the same for phones and PCs: only the kid's sites, a filtered web or an open web (levels.ts).
       web: webFor(kid, apps),
-      launcher: { enabled: true, layout: kid.launcher_layout, theme: kid.launcher_theme, lookLocked: kid.launcher_look_locked },
+      // On a PC `enabled` is desktop mode: the launcher replaces the Windows desktop for the kid.
+      launcher: { enabled: pc ? kid.pc_launcher : true, layout: kid.launcher_layout, theme: kid.launcher_theme, lookLocked: kid.launcher_look_locked },
       update: null,
     };
     if (phone) {
@@ -445,6 +643,14 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
       answer.update = release
         ? { version: release.version, url: `/api/android/download?v=${encodeURIComponent(release.version)}`, sha256: release.sha256, size: release.size }
         : null;
+    }
+    if (pc) {
+      // What is switched off in the kid's Windows account, a folder to list for a parent, programs to install,
+      // and the newest installer (the PC checks its size and SHA-256 before it runs it).
+      answer.lockdown = lockdownJson(kid);
+      answer.browse = pc.extras.browse;
+      answer.installs = pc.extras.installs;
+      answer.update = windowsUpdate(pc.release);
     }
     return answer;
   }
@@ -516,18 +722,28 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
       }
     }
 
-    // -- apps found on the device ("exe" is the Android package), and apps the kid tried that were closed.
+    // -- apps found on the device, and apps the kid tried that were closed.
+    //    A phone ("exe" is the Android package): each becomes a switched-off app in the kid's list.
+    //    A PC: the lists are kept as the PC sent them ("found on this PC", "recently blocked"); a parent adds from them.
+    const installedRaw = body.has('installed') ? body.array('installed', 'Installed apps', 1000) : null;
+    const blockedRaw = body.has('blocked') ? body.array('blocked', 'Blocked apps', 60) : null;
     const found = new Map<string, string>();
-    for (const list of [body.array('installed', 'Installed apps', 1000), body.array('blocked', 'Blocked apps', 60)]) {
-      for (const raw of list) {
-        const item = obj(raw);
-        const exe = clean(item?.exe, 200);
-        if (!exe) continue;
-        const identifier = phone ? exe : exe.toLowerCase();
-        if (phone && !isPackageName(identifier)) continue;
-        if (!found.has(identifier)) found.set(identifier, clean(item?.name, 80) || identifier);
+    if (phone) {
+      for (const list of [installedRaw ?? [], blockedRaw ?? []]) {
+        for (const raw of list) {
+          const item = obj(raw);
+          const exe = clean(item?.exe, 200);
+          if (!exe || !isPackageName(exe)) continue;
+          if (!found.has(exe)) found.set(exe, clean(item?.name, 80) || exe);
+        }
       }
     }
+    const pcInstalled = !phone && installedRaw ? readInstalled(installedRaw) : null;
+    // (The wall clock, not the rules clock: these are moments, not days.)
+    const pcBlocked = !phone && blockedRaw ? readBlocked(blockedRaw, new Date()) : null;
+    const pcLive = !phone ? readLive(body.raw('live')) : null;
+    const shutdownAck = !phone ? body.raw('shutdownAck') : undefined;
+    const pcInstallResults = !phone ? body.array('installResults', 'Install results', 20) : [];
 
     // -- websites it refused.
     const blockedSites: Array<{ host: string; at: Date }> = [];
@@ -626,6 +842,18 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
         );
       }
 
+      // A PC: what it found installed, what it closed lately, what is in front right now, a turn-off it picked up,
+      // the folder a parent asked to see and how installs went.
+      if (!phone) {
+        if (pcInstalled) await db.query('UPDATE devices SET installed = $3::jsonb, installed_at = now() WHERE id = $1 AND account_id = $2', [device.id, account.id, JSON.stringify(pcInstalled)]);
+        if (pcBlocked) await db.query('UPDATE devices SET blocked = $3::jsonb WHERE id = $1 AND account_id = $2', [device.id, account.id, JSON.stringify(pcBlocked)]);
+        if (pcLive) await db.query('UPDATE devices SET live = $3::jsonb, live_at = now() WHERE id = $1 AND account_id = $2', [device.id, account.id, JSON.stringify(pcLive)]);
+        if (isUuid(shutdownAck) && device.shutdown_id && shutdownAck.toLowerCase() === device.shutdown_id && !device.shutdown_acked_at) {
+          await db.query('UPDATE devices SET shutdown_acked_at = now() WHERE id = $1 AND account_id = $2', [device.id, account.id]);
+        }
+        await notePcSync(db, device, { browseResult: body.raw('browseResult'), installResults: pcInstallResults });
+      }
+
       if (unlocksUsed.length > 0) {
         await db.query(
           `UPDATE unlock_codes SET used_at = COALESCE(used_at, now())
@@ -671,7 +899,7 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
       }
     });
 
-    res.json(await snapshot(a));
+    res.json(await snapshot(phone ? a : await auth(req)));
   });
 
   // ---------------------------------------------------------------- "Ask a grown-up"
@@ -754,6 +982,31 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
     res.json(await ask(a, { kind: 'app', minutes: null, detail: name, identifier: pkg }));
   });
 
+  /**
+   * A PC closed a program and the kid tapped "Ask a grown-up" (`exe` is the program's name; a path is cut down to
+   * it). Yes adds the program to the kid's allowed apps.
+   */
+  warden.post('/request', async (req, res) => {
+    const a = await auth(req);
+    takeAsk(a.device);
+    const body = new Body(req.body);
+    const exe = exeName(clean(body.raw('exe'), 260));
+    if (!/^[^\\/]{1,116}\.exe$/.test(exe)) throw new HttpError(400, 'That is not a program.');
+    const allowed = await pool.query(
+      `SELECT 1 FROM apps WHERE account_id = $1 AND kid_id = $2 AND kind = 'app' AND allowed AND platform <> 'android'
+          AND (identifier = $3 OR $3 = ANY(extra_identifiers))`,
+      [a.account.id, a.device.kid_id, exe],
+    );
+    if (allowed.rowCount) {
+      res.json({ status: 'allowed', message: 'That app is allowed already. Give it a moment.' } satisfies Asked);
+      return;
+    }
+    // A name the PC's own scan has for that program is the friendliest; then what the app sent; then the program name.
+    const scanned = (a.device.installed ?? []).find((i) => i.exe === exe)?.name;
+    const name = (scanned || clean(body.raw('name'), 120) || nameFromExe(exe)).slice(0, 80);
+    res.json(await ask(a, { kind: 'app', minutes: null, detail: name, identifier: exe }));
+  });
+
   /** "Ask to add a friend" in the texting app: a parent answers it like any other request; yes makes a text-only contact. */
   android.post('/friend', async (req, res) => {
     const a = await auth(req);
@@ -792,7 +1045,7 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
     const me = kid.rows[0];
     if (!me) throw new HttpError(401, 'This device was removed. Set it up again from the parent console.');
 
-    const [chores, marks, chat, kids] = await Promise.all([
+    const [chores, marks, chat, kids, week] = await Promise.all([
       pool.query<{ id: string; name: string; minutes: number; repeat: ChoreRepeat }>(
         'SELECT id, name, minutes, repeat FROM chores WHERE account_id = $1 AND kid_id = $2 AND active ORDER BY created_at, id',
         [account.id, me.id],
@@ -810,6 +1063,12 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
         [account.id],
       ),
       pool.query<{ id: string; name: string; color: string }>('SELECT id, name, color FROM kids WHERE account_id = $1', [account.id]),
+      // Minutes per app over the last 7 days, for "most used" on the launcher.
+      pool.query<{ app_id: string; minutes: number }>(
+        `SELECT app_id, SUM(minutes)::int AS minutes FROM usage
+          WHERE kid_id = $1 AND app_id IS NOT NULL AND day > $2::date - 7 AND day <= $2::date GROUP BY app_id`,
+        [me.id, today],
+      ),
     ]);
     const bed = bedtimeInstants(ruleKid(me), now, account.timezone);
     const byId = new Map(kids.rows.map((k) => [k.id, k]));
@@ -832,6 +1091,8 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
         .filter((c) => c.status !== 'hidden'),
       // Each chore carries its own minutes, so there is no "each" number to show.
       choreMinutes: 0,
+      // A PC's launcher sorts by "most used": minutes per app key over the last 7 days. (A phone's answer stays as it was.)
+      ...(device.platform === 'windows' ? { weekMinutes: Object.fromEntries(week.rows.map((w) => [w.app_id, w.minutes])) } : {}),
       dayText: new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: account.timezone }).format(now),
       bedtimeText: bed ? `Bedtime at ${clock12(localClock(bed.at, account.timezone))}` : '',
       // Family chat, as the launcher draws it: who wrote it, the text, and whether it is this kid's own.
@@ -1031,6 +1292,26 @@ export function compatRoutes(ctx: Ctx): CompatRouters {
   });
 
   android.get('/download', downloadRelease(ctx));
+
+  /** The newest installer of the Windows app (or `?v=` a published version). No token: it pairs with a code. */
+  warden.get('/download', downloadWindowsRelease(ctx));
+
+  /**
+   * The setup link a parent opens on the kids' PC: the same installer, named
+   * `FamilyScreenWarden-Setup [<this server's host> <CODE>].exe`, so the setup wizard fills in the address and the
+   * code by itself. Only a live PC code gets that name (the host is this server's own, the code is checked letters
+   * and digits); anything else gets the plain name. Nothing but the file name depends on the code.
+   */
+  warden.get(
+    '/setup/:code',
+    downloadWindowsRelease(ctx, async (req) => {
+      const code = normalizePairingCode(typeof req.params.code === 'string' ? req.params.code : '');
+      if (!isPairingCode(code) || !setupPerIp.take(req.ip ?? 'unknown')) return null;
+      const live = await pool.query("SELECT 1 FROM pairing_codes WHERE code = $1 AND platform = 'windows' AND expires_at > now()", [code]);
+      if (!live.rowCount) return null;
+      return `${WINDOWS_INSTALLER_NAME} [${new URL(ctx.config.publicUrl).host} ${code}].exe`;
+    }),
+  );
 
   /**
    * The quick-install page (any phone camera opens it from the second QR code): download the app, install it, then

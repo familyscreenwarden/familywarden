@@ -200,6 +200,34 @@ export async function seed(databaseUrl: string, files?: SeedFiles): Promise<void
         [accountId, max, maxPc],
       );
 
+      // ---- what Windows PCs add: the kid's Windows account, what the PC found and closed, kinds of app ----
+      const found = [
+        { name: 'Minecraft', exe: 'minecraft.exe', publisher: 'Mojang' },
+        { name: 'Scratch 3', exe: 'scratch 3.exe', publisher: 'MIT Media Lab' },
+        { name: 'Steam', exe: 'steam.exe', publisher: 'Valve' },
+        { name: 'Google Chrome', exe: 'chrome.exe', publisher: 'Google LLC' },
+        { name: 'Roblox Player', exe: 'robloxplayerbeta.exe', publisher: 'Roblox Corporation' },
+        { name: 'VLC media player', exe: 'vlc.exe', publisher: 'VideoLAN' },
+        { name: 'Windows PowerShell', exe: null, publisher: null },
+      ];
+      await db.query(
+        `UPDATE devices SET machine_id = 'demo-pc-0001', windows_user = 'max', app_version = '1.0.0', unlock_secret = $2, paired_at = now() - interval '18 days',
+                watch_only = false, installed = $3::jsonb, installed_at = now() - interval '3 hours', blocked = $4::jsonb,
+                live = '{"state":"ok","foreground":"","foregroundName":"Minecraft","running":[],"launcher":true,"observeOnly":false,"idleSeconds":4}'::jsonb,
+                live_at = now() - interval '20 seconds'
+          WHERE id = $1`,
+        [
+          maxPc,
+          crypto.randomBytes(32).toString('base64'),
+          JSON.stringify(found),
+          JSON.stringify([{ exe: 'discord.exe', name: 'Discord', path: 'C:\\Users\\max\\AppData\\Local\\Discord\\Discord.exe', at: new Date(Date.now() - 40 * 60_000).toISOString() }]),
+        ],
+      );
+      await db.query("UPDATE devices SET machine_id = 'demo-pc-0002', windows_user = 'Max', paired_at = now() - interval '10 days' WHERE id = $1", [laptop]);
+      await db.query("UPDATE apps SET category = 'game' WHERE id = $1", [maxApps['Minecraft']]);
+      await db.query("UPDATE apps SET category = 'school' WHERE id = $1", [maxApps['Scratch']]);
+      await db.query("UPDATE apps SET category = 'launcher' WHERE id = $1", [maxApps['Steam']]);
+
       // ---- what phones add: battery, chores, family chat ----
       await db.query(
         `UPDATE devices SET machine_id = 'demo-phone-0001', unlock_secret = $2, paired_at = now() - interval '17 days',

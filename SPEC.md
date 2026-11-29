@@ -343,3 +343,44 @@ Parents:
 Console: "Map" in the menu (`/map`): the map (Leaflet, bundled; the browser loads nothing from other sites), a card per kid (place, time, accuracy, battery, last check-in, Ring phone, today's trail and arrivals), waiting check-ins on top with "On my way", places, and per kid: sharing, arrive / leave emails, keep time, "Clear location history".
 
 Tables (migration `005_kid_location`): `kid_location_settings` (kid, sharing, alerts, keep_days, live_until, ring_id, ring_at), `family_places`, `kid_locations`, `kid_place_state`, `kid_place_events`, `kid_checkins`; each with `account_id` except the state table.
+
+
+## Windows PCs
+
+Added for the kids' Windows app (`windows/`; every call it makes is listed in `windows/SERVER-CONTRACT.md`).
+
+A PC can be shared: each kid has their own standard Windows account on it, and each account is one `devices` row
+(same `machine_id`, own `windows_user`, own token). A token reaches its own kid only.
+
+### Kid-device API, PC parts (`/api/warden`, JSON; "computer" = one kid's place on a PC)
+
+- `POST /api/warden/setup/check` (no token) `{code}`: for a Windows code each kid also carries `launcher:{enabled,layout,theme,lookLocked}`, `lockdown:{taskManager,settings,store,commandLine}`, `safeSearch:{search,youTube}`, `bedtime:{schoolOn,schoolTime,otherOn,otherTime}`. A PC setup code: `oneKid:false`, all the family's kids, `name` = the PC name.
+- `POST /api/warden/setup/pair` (no token) `{code, machineId (8 to 80), pcName, version?, kids:[{memberId, windowsUser, launcher?, bedtime?}] (1 to 12), safety?:{safeSearch,youtubeRestrict,taskManager,settings,store,commandLine}, observeOnly?}` → `{kids:[{memberId,name,windowsUser,computerId,token,secret}], resetHour:0, warnMinutes:[10,5]}`. 400: a kid of another family, a kid twice, two kids on one Windows account, a one-kid code with another kid, a phone code. 409: the code was used on another PC. The same kid on the same PC keeps its row (new token); kids left out lose their row for that PC (PC codes only). `observeOnly:true` starts watch-only.
+- `POST /api/warden/pair` (no token) `{code, version?}`: a one-kid Windows code, once → `{token, secret, computerId, name, member:{id,name}, resetHour:0, warnMinutes}`.
+- `POST /api/warden/sync`: a PC also sends `installed:[{name, exe?, publisher?}]` (1000), `blocked:[{exe, path?, name?, at?}]` (60), `shutdownAck`, `live:{state, foreground, foregroundName, running, launcher, observeOnly, idleSeconds}`, `browseResult:{id, path, entries:[{name, kind: drive|dir|exe, label}], error}`, `installResults:[{id, status: installing|done|failed, message?}]` (20). Its answer has, beside the shared fields: `apps[].category` (`game|launcher|school|video|browser|other|system`) and all of an app's program names in `exes`, `launcher.enabled` (desktop mode), `lockdown`, `watchOnly` (true|false|null), `shutdown:{id,at}|null`, `shutdownCancel`, `browse:{id,path}|null`, `installs:[{id,name,wingetId}]`, `fastSync` (true while a parent browses or an install waits), `update:{version, url:'/api/warden/download?v=…', sha256, size}|null`. No `phone`, `texting`, `apkInstalls` or `location`.
+- `POST /api/warden/request` `{exe, path?, name?}` (`exe` ends in `.exe`; only the program name is kept) → `{status: sent|pending|denied|allowed, id?, message}`.
+- `POST /api/warden/launcher` on a PC adds `weekMinutes:{<app key>: minutes}`. `launcher/act`, `pin`, `redeem`: as for phones.
+- No token: `GET /api/warden/download[?v=]` → the published installer (`FamilyScreenWarden-Setup.exe`, `application/vnd.microsoft.portable-executable`; 404 when nothing or not that version is published). `GET /api/warden/setup/<code>` → the same file named `FamilyScreenWarden-Setup [<console host> <CODE>].exe` for a live Windows code.
+
+### Publishing the installer
+
+- `POST /internal/windows/publish`: `Authorization: Bearer <PUBLISH_TOKEN>`, `X-FSW-Upload: 1`, `X-Version`, `X-Sha256` (optional, checked), `X-Notes` (base64, optional), body = the installer (starts with `MZ`, 200 MB at most) → `{ok, version, sha256, size}`. 401 wrong token, 400 no marker / bad version / not an installer / checksum mismatch, 409 version exists, 413 too big, 503 without a 32-character `PUBLISH_TOKEN`. Files: `DATA_DIR/releases/windows/<version>.exe`; the newest 3 keep their file.
+- `GET /internal/windows/latest` → `{version,size,sha256,notes,createdAt}` or `null`.
+
+### Parent API additions (cookie session; another family's ids answer 404)
+
+- `GET /api/windows-app` → `{latest, download:'/api/warden/download', fileName}`. `POST /api/devices/pc-setup-code` `{name?}` → `{code, expiresAt, minutes:30, name, link}`.
+- Windows devices in `GET /api/devices` also carry `machineId, windowsUser, watchOnly, turningOff, canUnlock, live:{state,foregroundName,launcher,observeOnly,at}|null`.
+- `POST /api/devices/:id/watch` `{watchOnly}`; `POST /api/devices/:id/shutdown` `{cancel?}` (the PC warns 60 seconds; cancel answers `cancelled: before|countdown`, 409 when too late). Emergency codes: the existing `POST /api/devices/:id/unlock-code`.
+- `GET /api/kids/:id/pc` → `{rules:{launcher,taskManager,settings,store,commandLine}, look, pcs, folders:[{id,name,category,hidden,own}], apps:[… with category, folderId, exes], found:[{name,exe,publisher,identifier,category,action,reason}], blocked:[{exe,name,path,at,deviceName,category}], catalog:[{id,name,by,about,category,wingetId,on:[{deviceId,status,message}]}]}`. `PUT /api/kids/:id/pc-rules` (all five switches).
+- `POST /api/kids/:id/pc-apps` `{name, exe?, category?, allowed?}`; limits, free and allowed through `PATCH /api/apps/:id`. Folders: `POST /api/kids/:id/app-folders` `{name}`, `PATCH|DELETE /api/app-folders/:id`, `POST /api/kids/:id/pc-apps/move` `{appIds, to}` (`to` = a folder id or `cat:<kind>`; `cat:system` also switches the app off), `POST /api/kids/:id/pc-apps/folder-allow` `{folder, allowed}`.
+- `POST /api/devices/:id/install` `{catalogId}` (only programs of the server's own list; the PC installs with winget and the app is then allowed), `POST /api/devices/:id/browse` `{path}` → `{id}` (`""` = the drives; no `..`), `GET /api/devices/:id/browse/:reqId` → `{waiting:true}` or `{waiting:false, path, entries, error}`.
+
+### Console and site
+
+Devices: "Add a PC" shows a "Download for Windows" button with the published version (or a notice that nothing is published), the setup code large with its expiry, the steps (run the installer as administrator, type the code, match Windows accounts to kids, one standard account per kid) and the note that Windows SmartScreen warns because the installer is not code-signed yet. One card per PC lists each kid's Windows account with Only watch / Start the rules, Turn off, Emergency code. Each kid has a "PC and apps" page (`/kids/:id/pc`): lock-downs, launcher colours, apps in folders with limits, recently blocked, found on the PC, add an app (also by looking through the PC's folders), install a program. The site's setup page and home page link `https://app.familyscreenwarden.com/api/warden/download`.
+
+### Tables (migration `006_windows_pc`)
+
+`pairing_codes.kid_id` may be null (a PC setup code), `pairing_codes.pc_name`; `devices.windows_user|watch_only|installed|installed_at|blocked|live|live_at|browse|fast_until|shutdown_id|shutdown_at|shutdown_acked_at|shutdown_cancel_id`; `kids.pc_launcher|pc_block_task_manager|pc_block_settings|pc_block_store|pc_block_command_line`; `apps.extra_identifiers|folder_id`, `apps.category` also `launcher`, `system`; new tables `app_folders`, `pc_installs`, `windows_releases`.
+

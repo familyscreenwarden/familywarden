@@ -45,7 +45,19 @@ export interface Device {
   kidName: string;
   status: DeviceStatus;
   lastSeenAt: string | null;
+  frontApp?: string | null;
+  // Windows PCs only: the PC this place is on, the kid's Windows account there, and what the PC last said.
+  machineId?: string | null;
+  windowsUser?: string | null;
+  /** true: only watching; false: the rules are on; null: what was picked when the PC was set up. */
+  watchOnly?: boolean | null;
+  turningOff?: boolean;
+  canUnlock?: boolean;
+  live?: PcLive | null;
+  installedAt?: string | null;
 }
+
+export interface PcLive { state: string | null; foregroundName: string | null; launcher: boolean | null; observeOnly: boolean | null; at: string | null }
 
 export interface KidRequest {
   id: string;
@@ -409,3 +421,32 @@ export interface MapTiles { enabled: boolean; attribution: string; attributionUr
 export interface FamilyMap { kids: MapKid[]; places: MapPlace[]; checkins: MapCheckIn[]; tiles: MapTiles; keepDaysOptions: KeepDays[] }
 export interface KidTrail { day: string; trail: [number, number, string][]; events: { placeName: string; kind: 'arrive' | 'leave'; at: string }[] }
 export interface LocationSettings { sharing?: boolean; alerts?: boolean; keepDays?: KeepDays }
+
+// ---- Windows PCs ----
+
+export interface WindowsApp { latest: AppRelease | null; download: string; fileName: string }
+export interface PcSetupCode { code: string; expiresAt: string; minutes: number; name: string; /** The installer, named so the setup wizard fills in this server and the code. */ link: string }
+
+export type PcCategory = 'game' | 'launcher' | 'school' | 'video' | 'browser' | 'other' | 'system';
+export interface PcRules { launcher: boolean; taskManager: boolean; settings: boolean; store: boolean; commandLine: boolean }
+export interface PcFolder { id: string; name: string; category: PcCategory | null; hidden: boolean; own: boolean }
+export interface PcApp extends KidApp { category: PcCategory; folderId: string | null; exes: string[] }
+export interface PcFound { name: string; exe: string | null; publisher: string | null; identifier: string; category: PcCategory; action: 'allow' | 'block'; reason: string }
+export interface PcBlocked { exe: string; name: string; path: string | null; at: string | null; deviceName: string; category: PcCategory }
+export type PcInstallStatus = 'waiting' | 'installing' | 'done' | 'failed';
+export interface PcCatalogItem {
+  id: string; name: string; by: string; about: string; category: PcCategory; wingetId: string;
+  on: { deviceId: string; status: PcInstallStatus | null; message: string | null }[];
+}
+export interface KidPc {
+  rules: PcRules;
+  look: LauncherLook;
+  pcs: Device[];
+  folders: PcFolder[];
+  apps: PcApp[];
+  found: PcFound[];
+  blocked: PcBlocked[];
+  catalog: PcCatalogItem[];
+}
+export interface BrowseEntry { name: string; kind: 'drive' | 'dir' | 'exe'; label: string | null }
+export type BrowseAnswer = { waiting: true; since: string } | { waiting: false; path: string; entries: BrowseEntry[]; error: string | null };

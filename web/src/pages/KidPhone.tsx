@@ -2,13 +2,13 @@ import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useApp, useLoad } from '../app';
-import type { Chore, ChoreInput, ChoreRepeat, KidPhone, LauncherTheme, PhoneRules, TimeCode } from '../api/types';
+import type { Chore, ChoreInput, ChoreRepeat, KidPhone, LauncherLook, LauncherTheme, PhoneRules, TimeCode } from '../api/types';
 import { KidSections, KidTabs } from '../components/KidNav';
 import { Card, Confirm, ErrorBox, ICON, Icon, Loading, PageHead, Switch } from '../components/ui';
 import { textOn } from '../lib/color';
 import { plural, possessive, timeAgo } from '../lib/format';
 
-type SaveFn = (key: string, action: () => Promise<unknown>, okText: string) => Promise<boolean>;
+export type SaveFn = (key: string, action: () => Promise<unknown>, okText: string) => Promise<boolean>;
 
 const CHORE_MINUTES = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
 const REPEAT_LABEL: Record<ChoreRepeat, string> = { once: 'One time', daily: 'Every day', weekly: 'Every week' };
@@ -79,7 +79,7 @@ export function KidPhonePage() {
       <div className="grid-300">
         <PhoneRulesCard key={JSON.stringify(p.rules)} kidId={kid.id} kidName={kid.name} rules={p.rules} busy={busy} save={save} />
         <div className="stack-lg">
-          <LookCard kidId={kid.id} kidName={kid.name} phone={p} busy={busy} save={save} />
+          <LookCard kidId={kid.id} kidName={kid.name} look={p.launcher} busy={busy} save={save} />
           <ContactRulesCard kidId={kid.id} kidName={kid.name} phone={p} busy={busy} save={save} />
         </div>
       </div>
@@ -323,16 +323,18 @@ function PhoneRulesCard({ kidId, kidName, rules, busy, save }: { kidId: string; 
 
 // ---------------------------------------------------------------- launcher colours
 
-function LookCard({ kidId, kidName, phone, busy, save }: { kidId: string; kidName: string; phone: KidPhone; busy: string | null; save: SaveFn }) {
+/** The colours of the kid's launcher. They are the kid's: the same on a phone's home screen and on a PC's launcher. */
+export function LookCard({ kidId, kidName, look, busy, save, where = 'on the phone', title = 'Home screen colours' }: {
+  kidId: string; kidName: string; look: LauncherLook; busy: string | null; save: SaveFn; where?: string; title?: string;
+}) {
   const { api } = useApp();
-  const look = phone.launcher;
   const saving = busy === 'look';
   return (
-    <Card title="Home screen colours" action={(
+    <Card title={title} action={(
       <Switch checked={look.lookLocked} disabled={saving} label={`Lock the colours for ${kidName}`}
         onChange={(v) => void save('look', () => api.saveLauncher(kidId, { ...look, lookLocked: v }), v ? `Only you can change ${possessive(kidName)} colours now.` : `${kidName} can pick the colours again.`)} />
     )}>
-      <p className="small muted">{look.lookLocked ? `Locked: ${kidName} cannot change the colours on the phone.` : `${kidName} can change the colours on the phone. Turn the switch on to lock your choice.`}</p>
+      <p className="small muted">{look.lookLocked ? `Locked: ${kidName} cannot change the colours ${where}.` : `${kidName} can change the colours ${where}. Turn the switch on to lock your choice.`}</p>
       <div className="swatches" role="radiogroup" aria-label="Colour of the home screen">
         {THEMES.map((t) => (
           <button key={t.value} type="button" role="radio" aria-checked={look.theme === t.value} disabled={saving}

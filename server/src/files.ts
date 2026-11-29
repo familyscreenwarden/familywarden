@@ -8,6 +8,10 @@ import { HttpError } from './http';
 export function releaseFile(dataDir: string, version: string): string {
   return path.join(dataDir, 'releases', 'android', `${version}.apk`);
 }
+/** A published installer of the kids' Windows app. */
+export function windowsReleaseFile(dataDir: string, version: string): string {
+  return path.join(dataDir, 'releases', 'windows', `${version}.exe`);
+}
 export function apkFile(dataDir: string, apkId: string): string {
   return path.join(dataDir, 'apks', `${apkId}.apk`);
 }
@@ -74,6 +78,11 @@ export async function receiveFile(req: Request, dest: string, maxBytes: number, 
 /** An APK is a zip file: it starts with "PK". */
 export function looksLikeApk(received: Received, minBytes: number): boolean {
   return received.size >= minBytes && received.head.subarray(0, 2).toString('latin1') === 'PK';
+}
+
+/** A Windows program starts with "MZ". */
+export function looksLikeExe(received: Received, minBytes: number): boolean {
+  return received.size >= minBytes && received.head.subarray(0, 2).toString('latin1') === 'MZ';
 }
 
 export function removeFile(file: string): void {

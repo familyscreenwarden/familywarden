@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ScreenWardenUi</AssemblyName>
+    <RootNamespace>FamilyScreenWarden.Ui</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Family Screen Warden</Product>
+    <Company>Family Screen Warden</Company>
+    <AssemblyTitle>Family Screen Warden</AssemblyTitle>
+    <ApplicationIcon>..\..\assets\app.ico</ApplicationIcon>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The launcher page (HTML/CSS/JS/fonts), shown full screen in WebView2. It lives once, at the repo root
+         (launcher/, shared with the Android app), and is copied next to the program as launcher\. -->
+    <Content Include="..\..\..\launcher\**\*" Link="launcher\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The setup wizard page. -->
+    <Content Include="wizard\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- The setup wizard uses the launcher's bundled fonts (one copy of the fonts in the repo): they are copied next to
+       its page, as wizard\fonts\, when the program is built and when it is published. -->
+  <Target Name="CopyWizardFontsToOutput" AfterTargets="Build">
+    <ItemGroup>
+      <WizardFont Include="..\..\..\launcher\fonts\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WizardFont)" DestinationFolder="$(OutDir)wizard\fonts" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="CopyWizardFontsToPublish" AfterTargets="Publish">
+    <ItemGroup>
+      <WizardFontToPublish Include="..\..\..\launcher\fonts\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WizardFontToPublish)" DestinationFolder="$(PublishDir)wizard\fonts" SkipUnchangedFiles="true" />
+  </Target>
+  <ItemGroup>
+    <!-- Microsoft Store apps: the same file as the service's. -->
+    <Compile Include="..\Service\StoreApps.cs" Link="StoreApps.cs" />
+    <ProjectReference Include="..\Core\FamilyScreenWarden.Core.csproj" />
+  </ItemGroup>
+</Project>
