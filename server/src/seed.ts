@@ -92,7 +92,7 @@ export async function seed(databaseUrl: string, files?: SeedFiles): Promise<void
 
       const accountId = await one(
         db,
-        "INSERT INTO accounts (email, timezone, plan, trial_ends_at) VALUES ($1, $2, 'trial', now() + interval '30 days') RETURNING id",
+        "INSERT INTO accounts (email, timezone, plan, trial_ends_at, parent_name) VALUES ($1, $2, 'trial', now() + interval '30 days', 'Mom') RETURNING id",
         [DEMO_EMAIL, TIMEZONE],
       );
       const today = localTime(new Date(), TIMEZONE).day;
@@ -250,10 +250,15 @@ export async function seed(databaseUrl: string, files?: SeedFiles): Promise<void
         [accountId, dishes, ava, avaPhone, today, room, addDays(today, -1), trash, max],
       );
       await db.query(
-        `INSERT INTO family_chat (account_id, kid_id, text, created_at) VALUES
-           ($1, $2, 'Can we have tacos tonight?', now() - interval '3 hours'),
-           ($1, NULL, 'Yes. Dinner is at six.', now() - interval '2 hours 50 minutes'),
-           ($1, $3, 'I finished my homework', now() - interval '40 minutes')`,
+        `INSERT INTO family_chat (account_id, kid_id, text, to_kid, created_at) VALUES
+           ($1, $2, 'Can we have tacos tonight?', NULL, now() - interval '3 hours'),
+           ($1, NULL, 'Yes. Dinner is at six.', NULL, now() - interval '2 hours 50 minutes'),
+           ($1, $3, 'I finished my homework', NULL, now() - interval '40 minutes'),
+           -- Max's private thread with a parent (to_kid = Max).
+           ($1, NULL, 'Great job on your homework! Everything OK at school?', $3, now() - interval '35 minutes'),
+           ($1, $3, 'Yeah. Can we talk about my allowance later?', $3, now() - interval '30 minutes'),
+           -- Ava's private thread with a parent (to_kid = Ava).
+           ($1, NULL, 'Remember to pack your soccer things for tomorrow.', $2, now() - interval '20 minutes')`,
         [accountId, ava, max],
       );
       // ---- texts on Ava's phone: family, a friend, a number that is not on the list, a friend she asks for ----

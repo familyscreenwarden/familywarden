@@ -33,7 +33,7 @@ function seed(empty: boolean) {
   const account: Account = {
     id: '00000000-0000-4000-8000-0000000000aa', email: 'parent@example.com', timezone: 'America/Denver',
     plan: 'trial', trialEndsAt: new Date(Date.now() + 23 * 864e5).toISOString(), trialDaysLeft: 23,
-    pausedAll: false, hasPin: false,
+    pausedAll: false, hasPin: false, parentName: null,
   };
   if (empty) {
     return { account, kids: [] as MKid[], apps: [] as MApp[], contacts: [] as MContact[], devices: [] as Device[], requests: [] as KidRequest[] };

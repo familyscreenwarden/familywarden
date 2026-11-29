@@ -131,6 +131,12 @@ body[data-mode="preview"] .screen{height:calc(100vh - 56px)}
 .chat-msg.mine{background:transparent;border:1px solid var(--card-line)}
 .chat-msg small{display:block;color:var(--muted);font-size:12px}
 .chat-msg small b{color:var(--acc-soft);font-weight:500}
+.chat-tabs{display:flex;gap:6px;margin-bottom:10px}
+.chat-tabs.hidden{display:none}
+.chat-tab{flex:1;min-height:40px;border:1px solid var(--card-line);background:var(--inset);color:var(--muted);border-radius:8px;font:inherit;font-size:14px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.chat-tab.on{border-color:var(--acc);color:var(--text);background:transparent}
+.chat-tab-new{background:var(--warn);color:#3b2a00;border-radius:5px;padding:1px 6px;font-size:11px;font-weight:600}
+.chat-tab-new.hidden{display:none}
 .chat-send{display:flex;gap:8px}
 .chat-send .txt{flex:1;min-width:0}
 .chat .tag{background:var(--warn);color:#3b2a00}
