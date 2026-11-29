@@ -1,5 +1,6 @@
 // Family Screen Warden launcher: the kid's home screen, on a Windows PC and on an Android phone. The app sends the
-// state every second ({type:'state', ...}, through WebView2 on Windows or the Android bridge in android.js);
+// state every second ({type:'state', ...}, through WebView2 on Windows (window.chrome.webview, served by the app as
+// https://app.screenwarden/index.html and, for the bar window, index.html?bar) or the Android bridge in android.js);
 // everything the kid taps goes back as {cmd:...}. Opened in a normal browser (no app), it shows sample data so the
 // look can be checked. The page never talks to the server itself and loads nothing from the internet.
 const wv = window.chrome && window.chrome.webview;
@@ -37,8 +38,9 @@ const ago = (iso) => {
   return new Date(iso).toLocaleDateString([], { weekday: 'long' });
 };
 const timeOf = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase();
-const CATS = { all: 'All', games: 'Games', school: 'School', web: 'Websites', other: 'More' };
-const catOf = (c) => (c === 'game' || c === 'launcher' ? 'games' : c === 'school' ? 'school' : 'other');
+const CATS = { all: 'All', games: 'Games', school: 'School', web: 'Websites', videos: 'Videos', other: 'More' };
+// The server's app kinds: game, launcher (Steam, Epic…), school, video, browser, other.
+const catOf = (c) => (c === 'game' || c === 'launcher' ? 'games' : c === 'school' ? 'school' : c === 'video' ? 'videos' : 'other');
 // Line drawings for the app's own tiles (Texts, Camera, Movie Maker).
 const glyph = (d) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const GLYPH = {
@@ -246,7 +248,9 @@ function renderBar() {
   setText($('bar-wifi'), sys.wifi?.connected === false ? 'No internet' : 'Wi-Fi on');
   $('bar-wifi').classList.toggle('bad', sys.wifi?.connected === false);
   setText($('bar-vol'), sys.volume?.muted ? 'Sound off' : `Sound ${sys.volume?.level ?? 50}%`);
-  setText($('bar-clock'), timeOf(new Date()));
+  const now = new Date();
+  setText($('bar-clock'), timeOf(now));
+  $('bar-clock').title = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
   const wins = S.windows || [];
   setHtml($('bar-apps'), wins.map((w) => `<button class="btn mb-app ${w.active ? 'on' : ''}" data-win="${esc(w.id)}" title="${esc(w.title)}">${w.icon ? `<img src="${esc(w.icon)}" alt="">` : ''}<span>${esc(w.title)}</span></button>`).join(''));
 }
@@ -326,9 +330,12 @@ function askText(what) {
   open('d-asktext');
   setTimeout(() => $('d-asktext-in').focus(), 50);
 }
-// Dialogs the bar asks for open here (the bar window is too small for them).
+// Dialogs the bar asks for open here (the bar window is too small for them). On Windows the bar is its own window:
+// its buttons reach this page through the app ({cmd:'dialog'} out of the bar, {type:'dialog'} into the launcher).
 function showDialog(name) {
   if (name === 'power-menu') { closeAll(); $('pwrmenu').classList.add('show'); }
+  // The bar's Home button: back to the top of the home screen, with every dialog closed.
+  else if (name === 'home') { closeAll(); parentPin = null; $('body').scrollTo?.({ top: 0, behavior: 'smooth' }); }
   else if (name === 'pin') openPin();
   else if (name === 'volume') { const v = S.sys?.volume || {}; $('d-volume-in').value = v.level ?? 50; $('d-mute').textContent = v.muted ? 'Unmute' : 'Mute'; $('d-volume-p').textContent = v.device || ''; open('d-volume'); }
   else if (name === 'wifi') { const w = S.sys?.wifi || {}; $('d-wifi-p').textContent = w.connected === false ? 'Not connected to the internet. Ask a grown-up.' : w.ssid ? `Connected to ${w.ssid}${w.signal ? ` (${w.signal}% signal)` : ''}.` : 'Connected.'; open('d-wifi'); }
@@ -434,7 +441,7 @@ document.addEventListener('click', (e) => {
     case 'lock-pin': openPin($('lock').classList.contains('night') ? 'bedtime' : 'menu'); break;
     case 'code': $('d-code-in').value = ''; $('d-code-msg').textContent = ''; open('d-code'); setTimeout(() => $('d-code-in').focus(), 50); break;
     case 'code-send': { const v = $('d-code-in').value.replace(/\D/g, ''); if (v) send({ cmd: 'code', code: v }); break; }
-    case 'home': closeAll(); parentPin = null; $('body').scrollTo?.({ top: 0, behavior: 'smooth' }); send({ cmd: 'home' }); break;
+    case 'home': closeAll(); parentPin = null; $('body').scrollTo?.({ top: 0, behavior: 'smooth' }); send({ cmd: 'home' }); if (MODE === 'bar') send({ cmd: 'dialog', name: 'home' }); break;
     case 'power-menu': if (MODE === 'bar') send({ cmd: 'dialog', name: 'power-menu' }); else showDialog('power-menu'); break;
     case 'pin': if (MODE === 'bar') send({ cmd: 'dialog', name: 'pin' }); else openPin(); break;
     case 'volume': if (MODE === 'bar') send({ cmd: 'dialog', name: 'volume' }); else showDialog('volume'); break;

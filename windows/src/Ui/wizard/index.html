@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family Screen Warden setup</title>
+<!--
+  The setup wizard (SetupWizard.cs shows this page in WebView2, as the grown-up who installed the app).
+  Messages to the app: init, check, accounts, create, standard, install, restart, close.
+  Messages from the app: init, check, accounts, created, standard, step, done.
+  Opened in a normal browser (no WebView2) it runs on sample data, for screenshots.
+-->
+<style>
+/* The Family Screen Warden dashboard look (the same tokens as the launcher). Fonts: fonts/ is the launcher's bundled
+   fonts, copied next to this page at build time. Nothing loads from the internet. */
+@font-face{font-family:"Inter";font-weight:400;font-style:normal;font-display:swap;src:url(fonts/inter-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Inter";font-weight:500;font-style:normal;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Inter";font-weight:600;font-style:normal;font-display:swap;src:url(fonts/inter-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Space Grotesk";font-weight:500;font-style:normal;font-display:swap;src:url(fonts/space-grotesk-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Space Grotesk";font-weight:600;font-style:normal;font-display:swap;src:url(fonts/space-grotesk-latin-600-normal.woff2) format("woff2")}
+:root{--bg:#04060f;--card:#080c22;--line:#141b3f;--inset:#0e1433;--edge:#2a3466;--ink:#eef1fb;--muted:#8e9ac0;--green:#34d399;--green-ink:#06281c;--peri:#4f61b8;--warn:#fbbf24;--bad:#fb7185;
+  --head:"Space Grotesk","Segoe UI",system-ui,sans-serif;--text:"Inter","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:var(--text);font-size:14px;line-height:1.5;color:var(--ink);background:var(--bg);overflow:hidden;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+input,select{font:inherit;color:var(--ink);background:var(--inset);border:1px solid var(--edge);border-radius:8px;padding:0 12px;min-height:44px;outline:none;user-select:text}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+input:disabled{opacity:.45}
+select option{color:var(--ink);background:var(--card)}
+input::placeholder{color:#66709a}
+.app{height:100%;display:flex}
+.rail{width:250px;flex:none;padding:22px 14px;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px;overflow:auto}
+.rail .logo{font-family:var(--head);font-weight:600;font-size:15px;margin:0 8px 20px;display:flex;align-items:center;gap:10px;line-height:1.2}
+.rail .logo svg{width:26px;height:30px;flex:none}
+.step{display:flex;align-items:center;gap:10px;padding:0 10px;min-height:40px;border-radius:8px;color:var(--muted);font-size:13.5px;text-align:left;width:100%;cursor:default}
+.step.can{cursor:pointer}
+.step.can:hover{background:var(--inset)}
+.step b{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:600;background:var(--inset);border:1px solid var(--line);flex:none}
+.step.on{background:var(--inset);color:var(--ink);font-weight:500}
+.step.on b{background:var(--peri);border-color:var(--peri);color:#fff}
+.step.done{color:var(--ink)}
+.step.done b{background:var(--green);border-color:var(--green);color:var(--green-ink)}
+.rail .ver{margin-top:auto;font-size:12px;color:var(--muted);padding:14px 8px 0}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.content{flex:1;overflow:auto;padding:30px 36px}
+.content h1{font-family:var(--head);font-size:26px;font-weight:600;line-height:1.2;margin-bottom:8px}
+.content p.lead{color:var(--muted);margin-bottom:20px;max-width:660px}
+.content p.lead.bad{color:var(--bad)}
+.foot{flex:none;display:flex;align-items:center;gap:12px;padding:14px 22px;border-top:1px solid var(--line);background:var(--card)}
+.foot .sp{flex:1}
+.foot .hint{font-size:13px;color:var(--warn)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:8px;border:1px solid var(--edge);font-weight:500;font-size:14px;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.p{background:var(--green);border-color:var(--green);color:var(--green-ink);font-weight:600}
+.btn.p:hover{filter:brightness(1.08)}
+.btn.q{background:var(--peri);border-color:var(--peri);color:#fff}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.sm{min-height:36px;padding:0 14px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:14px}
+.card h2{font-family:var(--head);font-size:16px;font-weight:600;margin-bottom:4px}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.lbl{font-size:13px;color:var(--muted);margin-bottom:6px;display:block}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.fields input,.fields select{width:100%}
+.ok{color:var(--green)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.pill{display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--inset);border:1px solid var(--line);color:var(--muted)}
+.pill.admin{border-color:#5a4a1a;color:var(--warn)}
+.pill.std{border-color:#14503c;color:var(--green)}
+.acct{display:grid;grid-template-columns:46px 1fr 240px;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.acct:last-child{border-bottom:0}
+.av{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-family:var(--head);font-weight:600;background:var(--inset);border:1px solid var(--line);color:var(--muted);flex:none}
+.av.t0{background:#12314a;border-color:#12314a;color:#7dd3fc}.av.t1{background:#4a2a5a;border-color:#4a2a5a;color:#e9b8ff}.av.t2{background:#0f3d30;border-color:#0f3d30;color:#6ee7b7}
+.av.t3{background:#4a3312;border-color:#4a3312;color:#fcd34d}.av.t4{background:#232c6b;border-color:#232c6b;color:#a5b4fc}.av.t5{background:#4a1f2c;border-color:#4a1f2c;color:#fda4af}
+.acct .who b{display:block;font-size:15px;font-weight:500}
+.acct .who small{color:var(--muted);font-size:12.5px}
+.fix{margin-top:8px;display:flex;gap:10px;align-items:center;font-size:13px;flex-wrap:wrap}
+.fix .btn{color:var(--ink)}
+.tog{width:46px;height:26px;border-radius:999px;background:var(--inset);border:1px solid var(--edge);position:relative;flex:none}
+.tog::before{content:"";position:absolute;inset:-10px -6px}
+.tog::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:left .15s}
+.tog.on{background:var(--green);border-color:var(--green)}
+.tog.on::after{left:23px;background:var(--green-ink)}
+.set{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}
+.set:last-child{border-bottom:0;padding-bottom:0}
+.set:first-child{padding-top:0}
+.set .t{flex:1}
+.set .t b{display:block;font-size:14px;font-weight:500}
+.set .t small{color:var(--muted);font-size:13px}
+.kidtabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.kidtabs button{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 8px;border-radius:999px;border:1px solid var(--line);font-weight:500;font-size:13.5px;color:var(--muted)}
+.kidtabs button.on{border-color:var(--green);color:var(--ink);background:var(--inset)}
+.kidtabs .av,.mini{width:28px;height:28px;font-size:13px}
+.sw{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 4px}
+.sw button{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 16px 0 12px;border-radius:8px;border:1px solid var(--edge);font-size:13.5px}
+.sw button i{width:18px;height:18px;border-radius:50%;flex:none}
+.sw button.on{border-color:var(--green);background:var(--inset)}
+.bed{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(0,1fr) 46px;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.bed:last-child{border-bottom:0;padding-bottom:0}
+.bed label{display:flex;align-items:center;gap:8px;min-width:0}
+.bed label span{font-size:12.5px;color:var(--muted);white-space:nowrap}
+.bed input{min-width:0;width:0;flex:1;padding:0 8px}
+.prog{display:flex;flex-direction:column;gap:12px}
+.prog div{display:flex;align-items:center;gap:12px;color:var(--muted)}
+.prog div i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:600;background:var(--inset);border:1px solid var(--line);flex:none}
+.prog div.doing{color:var(--ink)}
+.prog div.doing i{border:2px solid var(--green);border-top-color:transparent;animation:spin .8s linear infinite;background:none}
+.prog div.done{color:var(--ink)}
+.prog div.done i{background:var(--green);border-color:var(--green);color:var(--green-ink)}
+.prog div.fail{color:var(--bad)}
+.prog div.fail i{background:var(--bad);border-color:var(--bad);color:#40000c}
+@keyframes spin{to{transform:rotate(360deg)}}
+.bar{height:8px;border-radius:999px;background:var(--inset);overflow:hidden;margin:18px 0 16px}
+.bar i{display:block;height:100%;background:var(--green);transition:width .4s}
+.sum{display:grid;grid-template-columns:150px 1fr;gap:10px 14px}
+.sum dt{color:var(--muted)}
+.top{display:flex;gap:20px;align-items:center;margin:4px 0 24px}
+.top svg{width:60px;height:70px;flex:none}
+.top .lead{margin:0}
+.feat{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.feat div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;color:var(--muted);font-size:13.5px}
+.feat b{display:block;margin-bottom:2px;color:var(--ink);font-family:var(--head);font-weight:600;font-size:15px}
+.note{color:var(--muted);font-size:13px;margin-top:10px}
+.msg{margin-top:12px;font-size:13.5px}
+.next{margin:10px 0 0 18px;line-height:1.9}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@media(max-width:820px){.rail{display:none}.fields,.feat{grid-template-columns:1fr}.acct{grid-template-columns:42px 1fr}.acct select{grid-column:1/-1}.bed{grid-template-columns:1fr 46px}.bed label{grid-column:1/-1}.bed .tog{grid-column:2;grid-row:1}.content{padding:22px}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:0s!important;transition:none!important}}
+</style>
+</head>
+<body>
+<!-- The shield (the Family Screen Warden logo). -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="shield" viewBox="0 0 120 140">
+    <path d="M60 8 L112 26 V68 C112 100 90 122 60 132 C30 122 8 100 8 68 V26 Z" fill="none" stroke="#34d399" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M82 46 H46 V68 H74 V92 H38" fill="none" stroke="#34d399" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="82" cy="46" r="6" fill="#04060f" stroke="#34d399" stroke-width="4"/>
+    <circle cx="38" cy="92" r="6" fill="#04060f" stroke="#34d399" stroke-width="4"/>
+  </symbol>
+</svg>
+<div class="app">
+  <nav class="rail" id="rail" aria-label="Setup steps"></nav>
+  <div class="main">
+    <div class="content" id="content"></div>
+    <div class="foot">
+      <button class="btn" id="back">Back</button>
+      <span class="hint" id="hint" role="status"></span>
+      <span class="sp"></span>
+      <button class="btn p" id="next">Next</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ------------------------------------------------------------------ talking to the app
+const host = window.chrome && window.chrome.webview;
+const send = (m) => host ? host.postMessage(m) : demo(m);
+
+const S = {
+  step: 0, busy: false, msg: '',
+  me: '', machine: '', version: '', configured: false,
+  server: '', code: '', check: null, pcName: 'Kids PC',
+  accounts: [], role: {},            // role[user] = kid id, or 'grownup'
+  creating: false, newAcct: { user: '', full: '', kid: '', pw: '' },
+  look: {}, lookKid: null,
+  safety: { safeSearch: true, youtubeRestrict: true, taskManager: true, settings: true, store: true, commandLine: true },
+  watchOnly: true,
+  auto: { on: false, user: '', pw: '' },
+  bed: {},
+  steps: [], stepAt: -1, result: null,
+};
+const STEPS = ['Welcome', 'Connect this PC', 'Windows accounts', 'Launcher', 'Safety', 'Sign-in and bedtime', 'Review and set up', 'Done'];
+const REVIEW = 6, DONE = 7;
+// The launcher has one look. The server keeps four colour names per kid (and a layout name this app sends back unchanged).
+const THEMES = [['galaxy', 'Warden green', '#34d399'], ['ocean', 'Periwinkle', '#4f61b8'], ['jungle', 'Teal', '#2dd4bf'], ['sunset', 'Coral', '#fb7185']];
+const themeName = (v) => (THEMES.find(([k]) => k === v) || THEMES[0])[1];
+const SHIELD = '<svg role="img" aria-label="Family Screen Warden"><use href="#shield"/></svg>';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const kids = () => (S.check ? S.check.kids : []);
+const kidOf = (id) => kids().find((k) => k.id === id);
+const kidAccts = () => S.accounts.filter((a) => S.role[a.user] && S.role[a.user] !== 'grownup' && kidOf(S.role[a.user]));
+const kidIds = () => [...new Set(kidAccts().map((a) => S.role[a.user]))];
+const first = (n) => String(n || '').split(' ')[0];
+// A kid's circle: the first letter of the name, in one of the six brand tints (by the kid's place in the family).
+const avatar = (k, cls = '') => `<span class="av t${Math.max(0, kids().indexOf(k)) % 6} ${cls}" aria-hidden="true">${esc(first(k.name).slice(0, 1).toUpperCase())}</span>`;
+const tog = (on, act, label) => `<button class="tog ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-act="${esc(act)}"></button>`;
+
+if (host) host.addEventListener('message', (e) => receive(e.data));
+
+function receive(m) {
+  switch (m.type) {
+    case 'init':
+      Object.assign(S, { me: m.me, machine: m.machine, version: m.version, configured: m.configured, server: m.server || '', code: m.code || '', pcName: m.pcName || S.pcName });
+      // Running setup again on a PC that is already set up: "only watch" stays as the parent console has it.
+      if (m.configured) S.watchOnly = false;
+      setAccounts(m.accounts, m.current);
+      break;
+    case 'accounts': setAccounts(m.accounts); break;
+    case 'check':
+      S.busy = false;
+      if (m.ok) { S.check = m.data; S.msg = ''; setupKids(); if (m.data.name && !S.configured) S.pcName = m.data.name; }
+      else { S.check = null; S.msg = m.error; }
+      break;
+    case 'created':
+      S.busy = false;
+      if (m.ok) { S.creating = false; S.role[m.user] = S.newAcct.kid || 'grownup'; S.newAcct = { user: '', full: '', kid: '', pw: '' }; S.msg = ''; setAccounts(m.accounts); }
+      else S.msg = m.error;
+      break;
+    case 'standard':
+      S.busy = false;
+      if (m.ok) setAccounts(m.accounts); else S.msg = m.error;
+      break;
+    case 'step':
+      S.steps[m.n] = m.text; S.stepAt = m.n;
+      break;
+    case 'done':
+      S.busy = false; S.result = m;
+      if (m.ok) S.step = DONE;
+      break;
+  }
+  go();
+}
+
+function setAccounts(list, current) {
+  S.accounts = list || [];
+  for (const a of S.accounts) if (!(a.user in S.role)) S.role[a.user] = 'grownup';
+  // Running setup again: keep who was who.
+  for (const c of current || []) S.role[c.windowsUser] = c.memberId;
+}
+
+/** The kids from the server: their current launcher settings and bedtime become the wizard's starting point. */
+function setupKids() {
+  for (const k of kids()) {
+    S.look[k.id] ??= { enabled: k.launcher.enabled, layout: k.launcher.layout, theme: k.launcher.theme, lookLocked: k.launcher.lookLocked };
+    S.bed[k.id] ??= { ...k.bedtime };
+  }
+  const k0 = kids()[0];
+  if (k0) S.safety = { safeSearch: k0.safeSearch.search, youtubeRestrict: k0.safeSearch.youTube, taskManager: k0.lockdown.taskManager, settings: k0.lockdown.settings, store: k0.lockdown.store, commandLine: k0.lockdown.commandLine };
+  // A code made for one kid: only that kid can be picked.
+  for (const u in S.role) if (S.role[u] !== 'grownup' && !kidOf(S.role[u])) S.role[u] = 'grownup';
+}
+
+// ------------------------------------------------------------------ the pages
+function rail() {
+  $('rail').innerHTML = `<div class="logo">${SHIELD}<span>Family Screen Warden</span></div>` + STEPS.map((s, i) => {
+    const can = i < S.step && S.step < REVIEW + 1 && !(S.step === REVIEW && S.busy);
+    return `<button class="step ${i === S.step ? 'on' : i < S.step ? 'done' : ''} ${can ? 'can' : ''}" ${i === S.step ? 'aria-current="step"' : ''} ${can ? `data-go="${i}"` : 'tabindex="-1"'}><b>${i < S.step ? '✓' : i + 1}</b>${s}</button>`;
+  }).join('') + `<div class="ver">Version ${esc(S.version)}${S.machine ? '<br>' + esc(S.machine) : ''}</div>`;
+}
+
+const VIEWS = [
+// 0 welcome
+() => `<div class="top">${SHIELD}<div><h1>${S.configured ? 'Change the setup on this PC' : 'Set up Family Screen Warden on this PC'}</h1><p class="lead">About 3 minutes. You connect this PC to your Family Screen Warden account, choose which Windows accounts are kids, and pick a few settings. Most of it can be changed later in the parent console.</p></div></div>
+<div class="feat">
+<div><b>Screen time</b>Daily time per kid, shared across every device they use.</div>
+<div><b>Kids' launcher</b>Replaces the Windows desktop with only the apps you allow.</div>
+<div><b>Safe browsing</b>The same web rules as the kid's phone, SafeSearch and YouTube Restricted Mode.</div>
+<div><b>Ask a grown-up</b>Kids ask for time, apps or websites. You answer in the parent console.</div>
+</div>
+<p class="note">You're signed in as <b>${esc(S.me)}</b>, an administrator on this PC.</p>`,
+// 1 connect
+() => `<h1>Connect this PC</h1><p class="lead">${S.code ? 'Filled in from the link you opened. ' : ''}Get a setup code in the parent console (Add a Windows PC). It works for 30 minutes.</p>
+<div class="card"><div class="fields">
+<label><span class="lbl">Server address</span><input id="server" value="${esc(S.server)}" placeholder="app.familyscreenwarden.com" spellcheck="false" autocomplete="off"></label>
+<label><span class="lbl">Setup code</span><input id="code" value="${esc(S.code)}" placeholder="ABCD-2345" spellcheck="false" autocomplete="off" style="letter-spacing:.08em;font-weight:600;text-transform:uppercase"></label>
+</div>
+<div class="row" style="margin-top:16px">${S.check
+  ? `<span class="ok">Connected to <b>${esc(S.check.family)}</b>. The code works for ${S.check.minutesLeft} more minutes${S.check.oneKid ? `, for ${esc(first(kids()[0]?.name))} only` : ''}.</span>`
+  : `<button class="btn q" data-act="check" ${S.busy ? 'disabled' : ''}>${S.busy ? '<span class="spin"></span>Checking' : 'Check the code'}</button><span class="lbl" style="margin:0">The code is checked before you go on.</span>`}</div>
+${S.msg ? `<div class="msg bad" role="alert">${esc(S.msg)}</div>` : ''}</div>
+<div class="card"><label><span class="lbl">Name this computer (shown in the parent console)</span><input id="pcName" value="${esc(S.pcName)}" maxlength="60" style="width:100%;max-width:360px"></label>
+<p class="note">This PC: ${esc(S.machine)}</p></div>`,
+// 2 accounts
+() => `<h1>Who uses this PC?</h1><p class="lead">Every Windows account on this computer. Give each kid their own account: pick which kid it belongs to, or "Grown-up" to leave an account alone (never limited, normal desktop).</p>
+<div class="card" style="padding:4px 18px">${S.accounts.map((a) => {
+  const k = kidOf(S.role[a.user]);
+  return `<div class="acct">
+${k ? avatar(k) : `<span class="av" aria-hidden="true">${esc((a.fullName || a.user).slice(0, 1).toUpperCase())}</span>`}
+<div class="who"><b>${esc(a.fullName || a.user)} ${a.me ? '<span class="pill">you</span>' : ''}</b><small>${esc(a.user)} · <span class="pill ${a.admin ? 'admin' : 'std'}">${a.admin ? 'Administrator' : 'Standard user'}</span></small>
+${k && a.admin ? `<div class="fix warn">A kid with an administrator account can turn the app off. ${a.me ? 'Sign in as another administrator to change this one.' : `<button class="btn sm" data-act="standard" data-user="${esc(a.user)}" ${S.busy ? 'disabled' : ''}>Make it a Standard user</button>`}</div>` : ''}
+${!k && a.me ? `<div class="fix" style="color:var(--muted)">Your account stays an administrator. Keep its password to yourself.</div>` : ''}</div>
+<select data-role="${esc(a.user)}" aria-label="Who is ${esc(a.user)}">${kids().map((x) => `<option value="${esc(x.id)}" ${S.role[a.user] === x.id ? 'selected' : ''}>Kid: ${esc(x.name)}</option>`).join('')}<option value="grownup" ${S.role[a.user] === 'grownup' ? 'selected' : ''}>Grown-up (not limited)</option></select>
+</div>`;
+}).join('') || '<p class="lead" style="margin:14px 0">No Windows accounts found.</p>'}</div>
+${S.creating ? `<div class="card"><h2>New Windows account for a kid</h2><div class="fields" style="margin-top:12px">
+<label><span class="lbl">Sign-in name (letters and numbers)</span><input id="nu" value="${esc(S.newAcct.user)}" maxlength="20" placeholder="max" spellcheck="false" autocomplete="off"></label>
+<label><span class="lbl">Which kid</span><select id="nk">${kids().map((x) => `<option value="${esc(x.id)}" ${S.newAcct.kid === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+<label><span class="lbl">Password (optional)</span><input id="np" type="password" placeholder="Leave empty for none" autocomplete="new-password"></label>
+<div style="display:flex;align-items:flex-end;gap:10px"><button class="btn p" data-act="create" ${S.busy ? 'disabled' : ''}>${S.busy ? '<span class="spin"></span>Creating' : 'Create the account'}</button><button class="btn" data-act="nocreate">Cancel</button></div>
+</div><p class="note">It is created as a Standard user. The kid signs in with it from the Windows sign-in screen.</p>${S.msg ? `<div class="msg bad" role="alert">${esc(S.msg)}</div>` : ''}</div>`
+  : `<button class="btn" data-act="creating">Create a Windows account for a kid</button>${S.msg ? `<div class="msg bad" role="alert">${esc(S.msg)}</div>` : ''}`}`,
+// 3 launcher
+() => {
+  const ids = kidIds();
+  if (!ids.includes(S.lookKid)) S.lookKid = ids[0];
+  const k = kidOf(S.lookKid), L = S.look[S.lookKid];
+  return `<h1>Launcher</h1><p class="lead">The kids' launcher replaces the Windows desktop, taskbar and Start menu with only their allowed apps and websites. Choose it for each kid.</p>
+<div class="kidtabs">${ids.map((id) => { const x = kidOf(id); return `<button class="${id === S.lookKid ? 'on' : ''}" aria-pressed="${id === S.lookKid}" data-act="lookKid" data-id="${esc(id)}">${avatar(x)}${esc(first(x.name))}</button>`; }).join('')}</div>
+<div class="card">
+<div class="set"><div class="t"><b>Kids' launcher for ${esc(first(k.name))}</b><small>Off: the normal Windows desktop, with a small timer in the corner.</small></div>${tog(L.enabled, 'look:enabled', 'Kids launcher')}</div>
+${L.enabled ? `<div class="set" style="display:block"><span class="lbl">Accent colour</span><div class="sw">${THEMES.map(([v, n, c]) => `<button class="${L.theme === v || (v === 'galaxy' && !THEMES.some(([x]) => x === L.theme)) ? 'on' : ''}" aria-pressed="${L.theme === v}" data-act="theme" data-v="${v}"><i style="background:${c}"></i>${n}</button>`).join('')}</div></div>
+<div class="set"><div class="t"><b>Lock the colour</b><small>${esc(first(k.name))} can't change it on the launcher.</small></div>${tog(L.lookLocked, 'look:lookLocked', 'Lock the colour')}</div>` : ''}
+</div>`;
+},
+// 4 safety
+() => `<h1>Safety</h1><p class="lead">For the kids' accounts only. Grown-up accounts are never changed.</p>
+<div class="card">
+<div class="set"><div class="t"><b>Only watch for the first day</b><small>Recommended. Nothing is closed or locked yet: the app only notes what it would close, so you can allow the right apps first. Turn the rules on in the parent console, or run this setup again.</small></div>${tog(S.watchOnly, 'watch', 'Only watch for the first day')}</div>
+</div>
+<div class="card">
+<div class="set"><div class="t"><b>SafeSearch on Google and Bing</b><small>In every browser. The kid can't turn it off.</small></div>${tog(S.safety.safeSearch, 'safety:safeSearch', 'SafeSearch')}</div>
+<div class="set"><div class="t"><b>YouTube Restricted Mode</b><small>Hides mature videos and comments.</small></div>${tog(S.safety.youtubeRestrict, 'safety:youtubeRestrict', 'YouTube Restricted Mode')}</div>
+</div>
+<div class="card"><h2 style="margin-bottom:12px">Switch off for kids</h2>
+<div class="set"><div class="t"><b>Task Manager</b><small>Stops ending the app or starting programs from it.</small></div>${tog(S.safety.taskManager, 'safety:taskManager', 'Switch off Task Manager')}</div>
+<div class="set"><div class="t"><b>Windows Settings and Control Panel</b><small>No changing the clock, accounts, network or apps.</small></div>${tog(S.safety.settings, 'safety:settings', 'Switch off Settings')}</div>
+<div class="set"><div class="t"><b>Microsoft Store</b><small>No installing apps. Kids ask a grown-up instead.</small></div>${tog(S.safety.store, 'safety:store', 'Switch off the Store')}</div>
+<div class="set"><div class="t"><b>Command Prompt and PowerShell</b><small>Closes the usual ways around the rules.</small></div>${tog(S.safety.commandLine, 'safety:commandLine', 'Switch off Command Prompt')}</div>
+</div>`,
+// 5 sign-in & bedtime
+() => {
+  const ka = kidAccts();
+  if (S.auto.on && !ka.some((a) => a.user === S.auto.user)) S.auto.user = ka[0]?.user || '';
+  return `<h1>Sign-in and bedtime</h1>
+<div class="card">
+<div class="set"><div class="t"><b>Sign in automatically</b><small>Turning on the PC goes straight into this kid's launcher, with no Windows sign-in screen.</small></div>${tog(S.auto.on, 'auto', 'Sign in automatically')}</div>
+${S.auto.on ? `<div class="fields" style="margin-top:14px"><label><span class="lbl">Sign in as</span><select id="autoUser">${ka.map((a) => `<option value="${esc(a.user)}" ${S.auto.user === a.user ? 'selected' : ''}>${esc(a.fullName || a.user)} (${esc(a.user)})</option>`).join('')}</select></label>
+<label><span class="lbl">That account's Windows password</span><input id="autoPw" type="password" placeholder="Empty if it has none" autocomplete="off"></label></div>
+<p class="note">Windows keeps it encrypted. Other accounts still use the sign-in screen (Switch user). An account signed in with a Microsoft account needs that account's password.</p>` : ''}
+</div>
+<div class="card"><h2>Bedtime</h2><p class="note" style="margin:0 0 6px">The PC warns 10 and 5 minutes before, then a good-night screen covers it until morning (the PC stays on). School nights are the nights before a school day. You can change the times later in the parent console.</p>
+${kidIds().map((id) => { const k = kidOf(id), B = S.bed[id]; return `<div class="bed"><div class="row" style="gap:8px;flex-wrap:nowrap">${avatar(k, 'mini')}<b style="font-weight:500">${esc(first(k.name))}</b></div>
+<label><span>School nights</span><input type="time" data-bed="${esc(id)}:schoolTime" value="${esc(B.schoolTime)}" ${B.schoolOn ? '' : 'disabled'}></label>
+<label><span>Other nights</span><input type="time" data-bed="${esc(id)}:otherTime" value="${esc(B.otherTime)}" ${B.schoolOn ? '' : 'disabled'}></label>
+${tog(B.schoolOn, 'bed:' + id, 'Bedtime for ' + first(k.name))}</div>`; }).join('')}
+</div>`;
+},
+// 6 review / setting up
+() => {
+  if (S.busy || (S.result && !S.result.ok)) {
+    return `<h1>${S.busy ? 'Setting up' : 'That didn\'t work'}</h1><p class="lead ${S.busy ? '' : 'bad'}" ${S.busy ? '' : 'role="alert"'}>${S.busy ? 'Don\'t turn off the PC.' : esc(S.result.message)}</p>
+<div class="bar"><i style="width:${Math.min(100, ((S.stepAt + (S.busy ? 0.5 : 1)) / 6) * 100)}%"></i></div>
+<div class="prog">${S.steps.map((t, i) => { const cls = i < S.stepAt || (!S.busy && S.result?.ok) ? 'done' : i === S.stepAt ? (S.busy ? 'doing' : 'fail') : ''; return t ? `<div class="${cls}"><i>${cls === 'done' ? '✓' : cls === 'fail' ? '!' : ''}</i>${esc(t)}</div>` : ''; }).join('')}</div>
+${!S.busy ? '<p class="note" style="margin-top:18px">Fix it and press Try again (go Back to change something). The log is in C:\\ProgramData\\FamilyScreenWarden\\log.txt.</p>' : ''}`;
+  }
+  const ka = kidAccts();
+  const L = (id) => S.look[id];
+  return `<h1>Ready to set up</h1><p class="lead">Check it over. Everything except the Windows accounts and the sign-in can be changed later in the parent console.</p>
+<div class="card"><dl class="sum">
+<dt>Account</dt><dd>${esc(S.check?.family)} · ${esc(S.server)}</dd>
+<dt>This PC</dt><dd>${esc(S.pcName)}</dd>
+<dt>Kids</dt><dd>${ka.map((a) => { const k = kidOf(S.role[a.user]); return `${esc(first(k.name))}: Windows account <b>${esc(a.user)}</b>${a.admin ? ' <span class="warn">(still an administrator)</span>' : ''}`; }).join('<br>')}</dd>
+<dt>Not limited</dt><dd>${esc(S.accounts.filter((a) => S.role[a.user] === 'grownup').map((a) => a.user).join(', ') || 'none')}</dd>
+<dt>Launcher</dt><dd>${kidIds().map((id) => `${esc(first(kidOf(id).name))}: ${L(id).enabled ? `on, ${esc(themeName(L(id).theme))}${L(id).lookLocked ? ' (locked)' : ''}` : 'off'}`).join('<br>')}</dd>
+<dt>First day</dt><dd>${S.watchOnly ? 'Only watch (nothing is closed yet)' : S.configured ? 'As set in the parent console' : 'The rules are on right away'}</dd>
+<dt>Safety</dt><dd>${[S.safety.safeSearch && 'SafeSearch', S.safety.youtubeRestrict && 'YouTube Restricted Mode', S.safety.taskManager && 'no Task Manager', S.safety.settings && 'no Settings', S.safety.store && 'no Store', S.safety.commandLine && 'no Command Prompt'].filter(Boolean).join(', ') || 'none'}</dd>
+<dt>Sign-in</dt><dd>${S.auto.on ? `Automatically as <b>${esc(S.auto.user)}</b>` : 'Windows sign-in screen'}</dd>
+<dt>Bedtime</dt><dd>${kidIds().map((id) => `${esc(first(kidOf(id).name))}: ${S.bed[id].schoolOn ? `${esc(S.bed[id].schoolTime)} school nights, ${esc(S.bed[id].otherTime)} other nights` : 'none'}`).join('<br>')}</dd>
+</dl></div>`;
+},
+// 7 done
+() => `<div class="top">${SHIELD}<div><h1>This PC is set up</h1><p class="lead">${esc(S.pcName)} is connected to ${esc(S.check?.family)}.</p></div></div>
+<div class="card"><h2>Next</h2><ul class="next">
+<li>Restart the PC ${S.auto.on ? `and it signs in as <b>${esc(S.auto.user)}</b> by itself` : 'and sign in as a kid'}${S.watchOnly ? '. For now it only watches: the normal desktop, with a timer in the corner.' : ': the launcher appears.'}</li>
+<li>Allow apps and websites in the parent console. Anything a kid opens that isn't allowed shows there, to allow with one tap.</li>
+${S.watchOnly ? '<li>When the list looks right, turn the rules on for this PC in the parent console (or run this setup again from the Start menu).</li>' : '<li>To leave the launcher: Grown-up at the bottom right, then your screen PIN.</li>'}
+</ul></div>
+<div class="row"><button class="btn p" data-act="restart">Restart now</button><button class="btn" data-act="close">Later</button></div>`,
+];
+
+// ------------------------------------------------------------------ moving through
+function problem() {
+  if (S.step === 1 && !S.check) return 'Check the code first';
+  if (S.step === 1 && !S.pcName.trim()) return 'Name this PC';
+  if (S.step === 2) {
+    if (!kidAccts().length) return 'Pick at least one kid';
+    if (kidIds().length !== kidAccts().length) return 'Each kid can have only one account on this PC';
+  }
+  if (S.step === 5 && S.auto.on && !S.auto.user) return 'Pick the account to sign in as';
+  return '';
+}
+
+function go() {
+  const focus = document.activeElement?.id;
+  rail();
+  $('content').innerHTML = VIEWS[S.step]();
+  const installing = S.step === REVIEW && S.busy;
+  $('back').style.visibility = S.step > 0 && S.step < DONE && !installing ? 'visible' : 'hidden';
+  const n = $('next');
+  n.style.display = S.step === DONE ? 'none' : '';
+  n.textContent = S.step === REVIEW ? (S.result && !S.result.ok ? 'Try again' : 'Set up this PC') : S.step === 0 ? 'Start' : 'Next';
+  const p = problem();
+  n.disabled = !!p || installing || (S.busy && S.step !== REVIEW);
+  $('hint').textContent = p;
+  if (focus && $(focus)) { const el = $(focus); el.focus(); if (el.setSelectionRange && el.type !== 'time') try { el.setSelectionRange(el.value.length, el.value.length); } catch {} }
+}
+
+function install() {
+  S.busy = true; S.result = null; S.steps = []; S.stepAt = -1;
+  const plan = {
+    server: S.server.trim(), code: S.code.trim(), pcName: S.pcName.trim(),
+    kids: kidAccts().map((a) => { const id = S.role[a.user]; return { memberId: id, windowsUser: a.user, launcher: S.look[id], bedtime: S.bed[id] }; }),
+    safety: S.safety,
+    watchOnly: S.watchOnly,
+    autoSignIn: S.auto.on ? { user: S.auto.user, password: S.auto.pw } : null,
+  };
+  send({ cmd: 'install', plan });
+  go();
+}
+
+$('next').onclick = () => {
+  if (S.step === REVIEW) return install();
+  S.msg = ''; S.step++; go();
+  $('content').scrollTop = 0;
+};
+$('back').onclick = () => { S.msg = ''; if (S.step === REVIEW) S.result = null; S.step--; go(); };
+
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.id === 'server') { S.server = t.value; S.check = null; $('next').disabled = true; $('hint').textContent = 'Check the code first'; return; }
+  if (t.id === 'code') { S.code = t.value; S.check = null; $('next').disabled = true; $('hint').textContent = 'Check the code first'; return; }
+  if (t.id === 'pcName') { S.pcName = t.value; return; }
+  if (t.id === 'nu') { S.newAcct.user = t.value; return; }
+  if (t.id === 'np') { S.newAcct.pw = t.value; return; }
+  if (t.id === 'autoPw') { S.auto.pw = t.value; return; }
+});
+
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.role) { S.role[t.dataset.role] = t.value; S.msg = ''; go(); return; }
+  if (t.id === 'nk') { S.newAcct.kid = t.value; return; }
+  if (t.id === 'autoUser') { S.auto.user = t.value; return; }
+  if (t.dataset.bed) { const [id, k] = t.dataset.bed.split(':'); if (t.value) S.bed[id][k] = t.value; return; }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.target.id === 'code' || e.target.id === 'server') && !S.check && !S.busy) { e.preventDefault(); act('check'); }
+});
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act],[data-go]');
+  if (!t || t.disabled) return;
+  if (t.dataset.go) { S.step = Number(t.dataset.go); S.msg = ''; go(); return; }
+  act(t.dataset.act, t);
+});
+
+function act(a, t) {
+  const [kind, key] = a.split(':');
+  switch (kind) {
+    case 'check':
+      if (!S.server.trim() || !S.code.trim()) { S.msg = 'Type the address and the code.'; return go(); }
+      S.busy = true; S.msg = ''; send({ cmd: 'check', server: S.server.trim(), code: S.code.trim() }); return go();
+    case 'creating': S.creating = true; S.msg = ''; S.newAcct.kid = S.newAcct.kid || kids().find((k) => !kidIds().includes(k.id))?.id || kids()[0]?.id || ''; return go();
+    case 'nocreate': S.creating = false; S.msg = ''; return go();
+    case 'create':
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$/.test(S.newAcct.user.trim())) { S.msg = 'Use letters and numbers for the sign-in name (up to 20).'; return go(); }
+      S.busy = true; S.msg = '';
+      send({ cmd: 'create', user: S.newAcct.user.trim(), fullName: kidOf(S.newAcct.kid)?.name || S.newAcct.user.trim(), password: S.newAcct.pw });
+      return go();
+    case 'standard': S.busy = true; S.msg = ''; send({ cmd: 'standard', user: t.dataset.user }); return go();
+    case 'lookKid': S.lookKid = t.dataset.id; return go();
+    case 'look': S.look[S.lookKid][key] = !S.look[S.lookKid][key]; return go();
+    case 'theme': S.look[S.lookKid].theme = t.dataset.v; return go();
+    case 'safety': S.safety[key] = !S.safety[key]; return go();
+    case 'watch': S.watchOnly = !S.watchOnly; return go();
+    case 'auto': S.auto.on = !S.auto.on; return go();
+    case 'bed': { const B = S.bed[key]; B.schoolOn = B.otherOn = !B.schoolOn; return go(); }
+    case 'restart': return send({ cmd: 'restart' });
+    case 'close': return send({ cmd: 'close' });
+  }
+}
+
+go();
+send({ cmd: 'init' });
+
+// ------------------------------------------------------------------ sample data (opened in a browser, not the app)
+function demo(m) {
+  const later = (r, ms = 400) => setTimeout(() => receive(r), ms);
+  const accounts = [
+    { user: 'sam', fullName: 'Sam Rivera', admin: true, me: true },
+    { user: 'ben', fullName: 'Ben', admin: true, me: false },
+    { user: 'ava', fullName: 'Ava', admin: false, me: false },
+  ];
+  const kid = (id, name) => ({ id, name, color: '#4f61b8', avatar: null, launcher: { enabled: true, layout: 'bright', theme: 'galaxy', lookLocked: false }, lockdown: { taskManager: true, settings: true, store: true, commandLine: true }, safeSearch: { search: true, youTube: true }, bedtime: { schoolOn: false, schoolTime: '20:30', otherOn: false, otherTime: '21:30' } });
+  if (m.cmd === 'init') later({ type: 'init', me: 'Sam Rivera', machine: 'DESKTOP-4KQ2N7 · Windows 11 Home', version: '1.0.0', server: 'https://app.familyscreenwarden.com', code: '7KQ4-MZAB', accounts, configured: false }, 50);
+  if (m.cmd === 'check') later({ type: 'check', ok: true, data: { family: 'The Rivera family', name: 'Kids PC', oneKid: false, minutesLeft: 27, kids: [kid('k1', 'Ben Rivera'), kid('k2', 'Ava Rivera'), kid('k3', 'Max Rivera')] } });
+  if (m.cmd === 'standard') { accounts[1].admin = false; later({ type: 'standard', ok: true, accounts }); }
+  if (m.cmd === 'create') later({ type: 'created', ok: true, user: m.user, accounts: [...accounts, { user: m.user, fullName: m.fullName, admin: false, me: false }] });
+  if (m.cmd === 'install') {
+    const t = ['Pairing with Family Screen Warden', 'Saving the settings', 'Installing the Screen Warden service', 'Setting up the website filter and SafeSearch', 'Keeping the Windows sign-in screen', 'Starting'];
+    t.forEach((x, i) => later({ type: 'step', n: i, text: x }, 400 * (i + 1)));
+    later({ type: 'done', ok: true, message: '' }, 400 * (t.length + 1));
+  }
+}
+</script>
+</body>
+</html>

@@ -264,6 +264,9 @@ body[data-mode="preview"]:not([data-phone="1"]) #bar{display:flex;position:fixed
 .mb-clock{font-weight:500;white-space:nowrap}
 .pwrmenu{display:none;position:fixed;right:20px;bottom:64px;z-index:25;width:300px;padding:8px;border-radius:10px;background:var(--card);border:1px solid var(--card-line);box-shadow:0 18px 50px #000c;flex-direction:column;gap:6px}
 .pwrmenu.show{display:flex}
+/* On Windows the bar is its own window under this page, so nothing here has to clear it. */
+body[data-mode="launcher"]:not([data-phone="1"]) .pwrmenu{bottom:8px}
+body[data-mode="launcher"]:not([data-phone="1"]) .toast{bottom:24px}
 .pwrmenu button{min-height:52px;padding:8px 12px;border-radius:8px;background:var(--inset);text-align:left;display:flex;flex-direction:column;justify-content:center}
 .pwrmenu button:hover{outline:1px solid var(--line)}
 .pwrmenu b{font-weight:500}

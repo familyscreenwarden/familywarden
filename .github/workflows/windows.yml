@@ -1,0 +1,142 @@
+name: Windows app
+
+# Family Screen Warden for Windows: the kids' PC app (a Windows service, the launcher that replaces the desktop, the
+# setup wizard) and its installer, FamilyScreenWarden-Setup.exe. Every push that touches the app or the launcher page
+# builds it, runs its tests and makes the installer. To release it to families: Actions → "Windows app" → Run workflow
+# (Publish ticked). Families' computers then update by themselves (5 to 10 minutes later, when nobody is using them),
+# and the parent console offers the new download.
+#
+# Signing: none yet. The installer and the programs are not code-signed, so Windows SmartScreen warns on the first
+#   run (windows/README.md says so). When a code-signing certificate exists, sign out\*.exe before the Installer step
+#   and dist\FamilyScreenWarden-Setup.exe after it.
+# Publishing: variable WARDEN_SERVER_URL (e.g. https://app.familyscreenwarden.com) and secret PUBLISH_TOKEN
+#   (the server's PUBLISH_TOKEN), the same two the Android app uses.
+# Version: windows/VERSION (major.minor) + the run number, e.g. 1.0.12.
+on:
+  push:
+    paths:
+      - 'windows/**'
+      - 'launcher/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish to families now (untick to only build it)'
+        type: boolean
+        default: false
+      notes:
+        description: 'What changed'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Version
+        id: v
+        shell: bash
+        run: echo "version=$(tr -d ' \r\n' < VERSION).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - name: Check the pages (launcher, setup wizard)
+        shell: bash
+        run: |
+          node --check ../launcher/launcher.js
+          node --check ../launcher/android.js
+          # The setup wizard's script is inside its page.
+          node -e "const fs=require('fs'),vm=require('vm');const h=fs.readFileSync('src/Ui/wizard/index.html','utf8');const m=h.match(/<script>([\s\S]*?)<\/script>/);if(!m)throw new Error('no script in the wizard page');new vm.Script(m[1],{filename:'wizard/index.html'});"
+          # The pages must work offline: nothing in them may load from the internet. (Addresses that end in
+          # .screenwarden are answered by the app itself.)
+          if grep -rnE "(src|href)=[\"']https?://|url\(['\"]?https?://|@import" ../launcher src/Ui/wizard --include=*.html --include=*.css --include=*.js | grep -vE "https://[a-z-]+\.screenwarden/"; then
+            echo "::error::A page loads something from the internet (see above)."; exit 1
+          fi
+      - name: Restore
+        run: dotnet restore FamilyScreenWarden.sln
+      - name: Build
+        run: dotnet build FamilyScreenWarden.sln -c Release --no-restore -p:Version=${{ steps.v.outputs.version }}
+      - name: Tests
+        run: dotnet test tests/Core.Tests/FamilyScreenWarden.Core.Tests.csproj -c Release --logger "trx;LogFileName=results.trx" --logger "console;verbosity=normal"
+      - name: Windows tests (proxy, processes, registry, pipe)
+        run: dotnet test tests/Service.Tests/FamilyScreenWarden.Service.Tests.csproj -c Release --logger "console;verbosity=normal"
+      - name: Publish the service
+        run: dotnet publish src/Service/FamilyScreenWarden.Service.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.v.outputs.version }} -o out
+      - name: Publish the screen program (launcher, lock screen, setup wizard)
+        run: dotnet publish src/Ui/FamilyScreenWarden.Ui.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ steps.v.outputs.version }} -o out
+      - name: Check what goes into the installer
+        shell: bash
+        run: |
+          # The launcher page comes from the repo's launcher/ folder (not a copy inside windows/), and the setup
+          # wizard uses the launcher's fonts: both must have landed next to the programs.
+          for f in out/ScreenWarden.exe out/ScreenWardenUi.exe out/launcher/index.html out/launcher/launcher.js out/launcher/launcher.css out/launcher/fonts/inter-latin-400-normal.woff2 out/wizard/index.html out/wizard/fonts/inter-latin-400-normal.woff2 out/wizard/fonts/space-grotesk-latin-600-normal.woff2; do
+            if [ ! -f "$f" ]; then echo "::error::$f is missing from the build."; exit 1; fi
+          done
+      - name: Installer
+        shell: pwsh
+        run: |
+          Copy-Item README.md out/README.md -ErrorAction SilentlyContinue
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress | Out-Null }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc /Q "/DAppVersion=${{ steps.v.outputs.version }}" "/DSourceDir=..\out" installer\FamilyScreenWarden.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          if (-not (Test-Path dist\FamilyScreenWarden-Setup.exe)) { throw "dist\FamilyScreenWarden-Setup.exe was not made" }
+          Get-ChildItem dist | Format-Table Name, Length
+      - name: Publish to families
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'true'
+        shell: bash
+        env:
+          WARDEN_SERVER_URL: ${{ vars.WARDEN_SERVER_URL }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          if [ -z "$WARDEN_SERVER_URL" ] || [ -z "$PUBLISH_TOKEN" ]; then echo "::error::Set the WARDEN_SERVER_URL variable and the PUBLISH_TOKEN secret to publish."; exit 1; fi
+          f="dist/FamilyScreenWarden-Setup.exe"
+          sha=$(sha256sum "$f" | cut -d' ' -f1)
+          # The request the server's publish route takes (the same as the Android app's): the installer as the body,
+          # with its version, its SHA-256 (hex) and the notes (base64) in headers. X-FSW-Upload marks a raw upload.
+          curl -fsS --retry 3 --max-time 600 -X POST "${WARDEN_SERVER_URL%/}/internal/windows/publish" \
+            -H "Authorization: Bearer $PUBLISH_TOKEN" -H "X-Version: ${{ steps.v.outputs.version }}" -H "X-Sha256: $sha" \
+            -H "X-FSW-Upload: 1" \
+            -H "X-Notes: $(printf '%s' "$NOTES" | base64 -w0)" -H "Content-Type: application/octet-stream" --data-binary "@$f"
+          echo
+          echo "Published ${{ steps.v.outputs.version }} ($sha)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: FamilyScreenWarden-Setup-${{ steps.v.outputs.version }}
+          path: windows/dist/FamilyScreenWarden-Setup.exe
+          retention-days: 7
+
+  server-tests:
+    # The server this app talks to lives in this repo: its own tests, against a throwaway Postgres.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fsw_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Server tests
+        working-directory: server
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/fsw_test
+        run: |
+          npm ci --no-audit --no-fund
+          npm test

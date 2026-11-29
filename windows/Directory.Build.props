@@ -1,0 +1,6 @@
+<Project>
+  <!-- Lets the Windows projects build (not run) on Linux/macOS too, e.g. for quick checks. No effect on Windows. -->
+  <PropertyGroup>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+</Project>
