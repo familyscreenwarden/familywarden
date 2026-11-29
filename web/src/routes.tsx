@@ -5,6 +5,7 @@ import { DashboardPage } from './pages/Dashboard';
 import { KidsIndex, KidPage, NewKidPage } from './pages/Kids';
 import { KidLevelsPage } from './pages/KidLevels';
 import { KidPhonePage } from './pages/KidPhone';
+import { KidPcPage } from './pages/KidPc';
 import { MapPage } from './pages/Map';
 import { KidPhotosPage } from './pages/KidPhotos';
 import { KidTextsPage } from './pages/KidTexts';
@@ -28,6 +29,7 @@ export function AppRoutes() {
         <Route path="/kids/:id" element={<KidPage />} />
         <Route path="/kids/:id/levels" element={<KidLevelsPage />} />
         <Route path="/kids/:id/phone" element={<KidPhonePage />} />
+        <Route path="/kids/:id/pc" element={<KidPcPage />} />
         <Route path="/kids/:id/texts" element={<KidTextsPage />} />
         <Route path="/kids/:id/photos" element={<KidPhotosPage />} />
         <Route path="/devices" element={<DevicesPage />} />

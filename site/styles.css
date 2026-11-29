@@ -223,6 +223,7 @@ a:hover { color: #6ee7b7; }
 .note svg { width: 20px; height: 20px; flex: none; margin-top: 3px; color: var(--warn); }
 .note strong { color: var(--text); }
 .mt { margin-top: 20px; }
+.dl-row { display: flex; flex-wrap: wrap; gap: 10px; }
 
 /* Pricing */
 .pricing { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; align-items: start; }

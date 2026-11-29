@@ -333,3 +333,27 @@ dialog.dialog.dialog-media { max-width: min(820px, calc(100vw - 24px)); width: 1
 }
 .plain-list li.setting-row { flex-wrap: nowrap; }
 .map-kid > .row:first-child { flex-wrap: nowrap; align-items: flex-start; }
+
+/* Windows PCs: the steps of "Add a PC", app folders and their rows. */
+.step-title { font-family: var(--body); font-size: 15px; font-weight: 500; display: flex; align-items: center; gap: 10px; margin: 0; }
+.step-num { width: 26px; height: 26px; border-radius: 50%; background: var(--peri); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; flex: none; }
+.folder { border: 1px solid var(--line); border-radius: 8px; background: var(--inset); }
+.folder > summary { min-height: 44px; padding: 8px 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; cursor: pointer; list-style: none; }
+.folder > summary::-webkit-details-marker { display: none; }
+.folder > summary::before { content: ''; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); flex: none; margin-right: 2px; }
+.folder[open] > summary::before { transform: rotate(45deg); }
+.folder > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 8px; }
+.folder-name { font-weight: 500; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.folder > .stack { padding: 4px 14px 14px; }
+.app-list { gap: 0; }
+.plain-list li.app-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.app-main { min-width: 0; }
+.app-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.plain-list li.install-row { flex-wrap: nowrap; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.plain-list li.install-row:first-child, .plain-list li.app-row:first-child { border-top: 0; }
+.browse-list { max-height: 360px; overflow-y: auto; }
+@media (max-width: 520px) {
+  .plain-list li.install-row { flex-wrap: wrap; }
+  .app-controls .select.w-180 { width: 100%; }
+  .app-controls > span { flex: 1 1 100%; }
+}

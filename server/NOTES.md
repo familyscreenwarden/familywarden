@@ -177,9 +177,7 @@ How the app's words and rules were fitted to this server. The app's code in `and
 ### Left out
 
 - A game hero, a family feed and cheers: not in this product. Unknown launcher actions answer `{ok:false}`.
-- `/api/warden/pair`, `/api/warden/request` and `/api/warden/download` (what a Windows app would use): not built;
-  there is no Windows app yet.
-- Remote "turn off" (`shutdown`) and "only watch" (`watchOnly`): always null.
+- (The Windows routes and remote "turn off" / "only watch" came later: see "Windows PCs" below.)
 - No email or push to parents when a kid asks for something or marks a chore done: it shows in the console only.
 - There is still no "delete family" route. Photos, videos and pictures from texts of a family removed in the
   database are swept by housekeeping; APK files a removed family uploaded are not.
@@ -272,3 +270,72 @@ in use. `MAP_TILE_URL=off` runs the map without tiles (the kids on a plain backg
 - "Directions" links (they put a child's position into another site's address), fetching tiles ahead around the
   kids, emoji on places, music, bedside and wall screens, the assistant.
 - The Map and "Levels and web" pages are not in the web app's mock mode.
+
+## Windows PCs (migration `006_windows_pc`)
+
+Built for the kids' Windows app (`windows/`; its own list of calls is `windows/SERVER-CONTRACT.md`, reconciled
+item by item in `test/windows.test.ts`). Request and answer shapes are the earlier PC app's, under `/api/warden`.
+
+### How the earlier shapes map onto this server
+
+- **A PC is one `devices` row per kid on it**, tied by `machine_id`, each with the kid's `windows_user`, its own
+  token and its own emergency-code secret. A token only ever reaches its own kid. The wizard's "kids taken off
+  this PC" removes their rows for that `machine_id` (their time and reports stay with the kid).
+- **A setup code for a whole PC is a `pairing_codes` row without a kid** (30 minutes). After its first use it
+  works again only from the same `machineId` (409 otherwise). A one-kid Windows pairing code works in the wizard
+  for that kid only, and with `POST /api/warden/pair` once. The simple `/api/device/pair` and `/api/android/pair`
+  refuse a PC code.
+- **App keys are app row ids** (as for phones), not slugs of names. The Windows app matches a running program by
+  the app's `exes` and then by its *name*, so names carry the matching the earlier keys did. An app is one row:
+  `identifier` is its program name (lower-case, never a path) or, when none is known, a slug of its name;
+  `extra_identifiers` holds further programs of the same app (set by installs from the list).
+- **`apps` in the sync answer holds allowed apps only** (the earlier server also sent switched-off ones with
+  `allowed:false`). The app closes whatever is not listed, so the effect is the same.
+- **`installed` and `blocked` are kept as the PC sent them** (`devices.installed`, `devices.blocked`) and shown as
+  "Found on the PC" (with a suggestion) and "Recently blocked". Nothing becomes an app until a parent allows it.
+  (A phone's lists still become switched-off app rows, as before.)
+- **Bedtime in the wizard** has a switch for school nights and one for other nights; a kid here has one switch.
+  Read: both show the kid's switch. Written: bedtime is on when either is on; a night whose switch is off keeps
+  the start time the kid had. Bedtime ends at the kid's own end times.
+- **`resetHour` is 0** (the family's day is midnight to midnight), `budgeted` is always false, `appMinutes` empty,
+  `paused` false; "pause all screens" and a parent's "lock now" read as `locked`. Lock is the kid's, not one PC's.
+- **`observeOnly` in `setup/pair`**: `true` starts that kid's place in watch-only mode (`watchOnly: true` in sync)
+  until a parent presses "Start the rules"; absent stores null ("keep what setup chose").
+- **`launcher.enabled`** is the kid's "launcher instead of the desktop" switch on a PC, and always true on a phone.
+- **`weekMinutes`** (minutes per app key, 7 days) is in a PC's launcher answer only; the phone's answer is unchanged.
+- Wizard extras in `setup/check` (`launcher`, `lockdown`, `safeSearch`, `bedtime` per kid) are sent for Windows
+  codes only; a phone code keeps the short kid form.
+- A program asked for with `POST /api/warden/request` is stored by program name only (a path is cut down to it;
+  the `path` sent is not kept). Yes makes an allowed app of a guessed kind.
+- Times a PC reports (`blocked[].at`) are checked against the wall clock.
+
+### The installer
+
+- `POST /internal/windows/publish` is the Android route's request plus `X-FSW-Upload: 1` (400 without it; the
+  Android route does not ask for it). The body must start with `MZ`, be 100 kB to 200 MB, and match `X-Sha256`
+  when sent. A missing `X-Notes` is "no notes". Files: `DATA_DIR/releases/windows/<version>.exe`, newest 3 kept.
+- `GET /api/warden/download[?v=]` serves published versions only, as `FamilyScreenWarden-Setup.exe`
+  (`…-<version>.exe` with `?v=`), `application/vnd.microsoft.portable-executable`. No Range (the Android route has
+  none either). `GET /api/warden/setup/<code>` is the same newest file named
+  `FamilyScreenWarden-Setup [<host of PUBLIC_URL> <CODE>].exe` when the code is a live Windows code, the plain
+  name otherwise.
+- The installer is not code-signed: the console and the site say that SmartScreen will warn.
+
+### Left out (each was in the earlier product's computers tab)
+
+- The game, its heroes, the family feed, cheers and friends; "who is online".
+- Per-app time of its own (`budgeted`, reward codes for one app) and taking time away; days off and custom school days.
+- The minute-by-minute day strip, and emailing an emergency code to every parent.
+- Web apps (a list of websites with launcher tiles, colours and symbols); website hours (`from`/`to` are null) and
+  site folders (`folder` null). Websites stay on the kid's list and the "Levels and web" page.
+- Symbols on folders, renaming the built-in folders, drag and drop (apps move with a "Folder" picker).
+- Phone and email notices for requests, and answering from a shared screen.
+- The console has no button for a one-kid Windows pairing code any more (the API still makes them:
+  `POST /api/devices/pairing-code`); "Add a PC" uses the setup code.
+- The install list is fixed in `src/pc.ts` (8 programs, winget ids taken over as they were; not re-checked against
+  winget's catalogue here).
+
+### Not checked here
+
+- No real Windows PC or installer was used: the tests send what `windows/SERVER-CONTRACT.md` and the app's code
+  say it sends. The GitHub workflow's publish step was not run against this server.

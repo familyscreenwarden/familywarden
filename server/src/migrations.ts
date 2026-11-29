@@ -492,4 +492,79 @@ export const migrations: Migration[] = [
       CREATE INDEX kid_checkins_account_idx ON kid_checkins (account_id, at DESC);
     `,
   },
+  {
+    // Windows PCs (routes/pc.ts, pc.ts). One PC is one or more devices rows sharing machine_id: a row per kid,
+    // tied to that kid's Windows account. A pairing code without a kid is a setup code for a whole PC.
+    id: '006_windows_pc',
+    sql: `
+      ALTER TABLE pairing_codes ALTER COLUMN kid_id DROP NOT NULL;
+      ALTER TABLE pairing_codes ADD COLUMN pc_name text;
+
+      ALTER TABLE devices
+        ADD COLUMN windows_user text,
+        ADD COLUMN watch_only boolean,
+        ADD COLUMN installed jsonb,
+        ADD COLUMN installed_at timestamptz,
+        ADD COLUMN blocked jsonb,
+        ADD COLUMN live jsonb,
+        ADD COLUMN live_at timestamptz,
+        ADD COLUMN browse jsonb,
+        ADD COLUMN fast_until timestamptz,
+        ADD COLUMN shutdown_id uuid,
+        ADD COLUMN shutdown_at timestamptz,
+        ADD COLUMN shutdown_acked_at timestamptz,
+        ADD COLUMN shutdown_cancel_id uuid;
+
+      -- What is switched off in the kid's Windows account, and whether the launcher replaces the desktop there.
+      ALTER TABLE kids
+        ADD COLUMN pc_launcher boolean NOT NULL DEFAULT true,
+        ADD COLUMN pc_block_task_manager boolean NOT NULL DEFAULT true,
+        ADD COLUMN pc_block_settings boolean NOT NULL DEFAULT true,
+        ADD COLUMN pc_block_store boolean NOT NULL DEFAULT true,
+        ADD COLUMN pc_block_command_line boolean NOT NULL DEFAULT true;
+
+      -- A parent's own folders for a kid's apps. An app outside them sits in the folder of its kind (category).
+      CREATE TABLE app_folders (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        kid_id uuid NOT NULL REFERENCES kids(id) ON DELETE CASCADE,
+        name text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX app_folders_kid_idx ON app_folders (account_id, kid_id);
+
+      ALTER TABLE apps DROP CONSTRAINT apps_category_check;
+      ALTER TABLE apps ADD CONSTRAINT apps_category_check
+        CHECK (category IN ('game','school','browser','video','other','launcher','system'));
+      -- Other program names that belong to the same app (an office suite runs as several programs).
+      ALTER TABLE apps
+        ADD COLUMN extra_identifiers text[] NOT NULL DEFAULT '{}',
+        ADD COLUMN folder_id uuid REFERENCES app_folders(id) ON DELETE SET NULL;
+
+      -- Programs a parent asked a PC to install (from the short list in pc.ts), and how it went.
+      CREATE TABLE pc_installs (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        kid_id uuid NOT NULL REFERENCES kids(id) ON DELETE CASCADE,
+        device_id uuid NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        catalog_id text NOT NULL,
+        name text NOT NULL,
+        status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','installing','done','failed')),
+        message text,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX pc_installs_device_idx ON pc_installs (device_id, status);
+
+      -- Published versions of the kids' Windows app (one list for the whole server, not per family).
+      CREATE TABLE windows_releases (
+        version text PRIMARY KEY,
+        size integer NOT NULL,
+        sha256 text NOT NULL,
+        notes text NOT NULL DEFAULT '',
+        has_file boolean NOT NULL DEFAULT true,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+    `,
+  },
 ];

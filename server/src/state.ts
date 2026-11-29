@@ -3,6 +3,7 @@ import { mediaFile, removeFile } from './files';
 import { MEDIA_KEEP_DAYS, kidMediaFile, sweepMediaFiles } from './media';
 import type { LevelId, TextingWho, WebMode } from './levels';
 import { DEFAULT_KEEP_DAYS } from './location';
+import { LIVE_FRESH_MS, shutdownCountingDown, shutdownPending, type BlockedTry, type BrowseResult, type InstalledApp, type LiveState } from './pc';
 import { evaluateRules, localTime, type RuleResult } from './rules';
 
 export type Db = Pool | PoolClient;
@@ -58,6 +59,12 @@ export interface KidRow {
   web_categories: string[];
   web_blocked: string[];
   texting_who: TextingWho;
+  /** Windows PCs: the launcher replaces the desktop, and what is switched off in the kid's Windows account. */
+  pc_launcher: boolean;
+  pc_block_task_manager: boolean;
+  pc_block_settings: boolean;
+  pc_block_store: boolean;
+  pc_block_command_line: boolean;
 }
 
 export interface DeviceRow {
@@ -78,6 +85,28 @@ export interface DeviceRow {
   unlock_counter: number;
   paired_at: Date | null;
   info: DeviceInfo | null;
+  /** Windows PCs (pc.ts): the kid's Windows account on the PC, "only watch", and what the PC last reported. */
+  windows_user: string | null;
+  watch_only: boolean | null;
+  installed: InstalledApp[] | null;
+  installed_at: Date | null;
+  blocked: BlockedTry[] | null;
+  live: LiveState | null;
+  live_at: Date | null;
+  browse: BrowseJob | null;
+  fast_until: Date | null;
+  shutdown_id: string | null;
+  shutdown_at: Date | null;
+  shutdown_acked_at: Date | null;
+  shutdown_cancel_id: string | null;
+}
+
+/** A folder a parent asked a PC to list, and the PC's answer once it came. */
+export interface BrowseJob {
+  id: string;
+  path: string;
+  at: string;
+  result: BrowseResult | null;
 }
 
 /** What a phone says about itself in its sync. */
@@ -101,6 +130,9 @@ export interface AppRow {
   limit_minutes: number | null;
   created_at: Date;
   category: string;
+  /** PC apps: other program names of the same app, and the parent's own folder it is in (null: its kind's folder). */
+  extra_identifiers: string[];
+  folder_id: string | null;
 }
 
 export interface ContactRow {
@@ -243,6 +275,24 @@ export function deviceJson(d: DeviceRow, kidName: string, status: DeviceStatus):
     lastSeenAt: d.last_seen_at ? d.last_seen_at.toISOString() : null,
     frontApp: d.front_app,
     createdAt: d.created_at.toISOString(),
+    ...(d.platform === 'windows' ? pcJson(d, Date.now()) : {}),
+  };
+}
+
+/** What the console shows about a kid's place on a Windows PC, beside the usual device facts. */
+export function pcJson(d: DeviceRow, nowMs: number): Record<string, unknown> {
+  const fresh = d.live && d.live_at && nowMs - d.live_at.getTime() < LIVE_FRESH_MS;
+  return {
+    // The PC it is on (one device per kid on a PC) and the kid's Windows account there.
+    machineId: d.machine_id,
+    windowsUser: d.windows_user,
+    // true: only watching; false: the rules are on; null: whatever was picked when the PC was set up.
+    watchOnly: d.watch_only,
+    turningOff: shutdownPending(d, nowMs) || shutdownCountingDown(d, nowMs),
+    canUnlock: Boolean(d.unlock_secret),
+    live: fresh && d.live
+      ? { state: d.live.state, foregroundName: d.live.foregroundName, launcher: d.live.launcher, observeOnly: d.live.observeOnly, at: d.live_at?.toISOString() ?? null }
+      : null,
   };
 }
 

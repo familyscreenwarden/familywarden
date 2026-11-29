@@ -3,6 +3,7 @@ import type {
   KidMedia, KidPatch, KidPhone, KidRequest, KidTexts, LauncherLook, NewApp, PairingCode, PhoneRules, PhoneText, Platform, Report, SetupQr,
   TimeCode, UnlockCode, WifiInput,
   FamilyMap, KidSafety, KidTrail, LevelId, LocationSettings, MapPlace, TextingWho, WebPatch,
+  BrowseAnswer, KidPc, PcCategory, PcFolder, PcRules, PcSetupCode, WindowsApp,
 } from './types';
 
 export class ApiError extends Error {
@@ -160,6 +161,23 @@ export function createApi(fetchFn: FetchLike, hooks: ApiHooks = {}) {
     uploadApk: (name: string, file: File) => request<{ apk: Apk }>('POST', `/api/apks/upload?name=${id(name)}`, undefined, { data: file, name: file.name }),
     deleteApk: (aId: string) => del<unknown>(`/api/apks/${id(aId)}`),
     pushApk: (aId: string, kidIds: string[]) => post<{ phones: number; pushed: number }>(`/api/apks/${id(aId)}/push`, { kidIds }),
+
+    // Windows PCs: the installer, a setup code, one kid's PCs and apps, installs and folder listings.
+    windowsApp: () => get<WindowsApp>('/api/windows-app'),
+    pcSetupCode: (name?: string) => post<PcSetupCode>('/api/devices/pc-setup-code', name ? { name } : {}),
+    watchOnly: (dId: string, watchOnly: boolean) => post<unknown>(`/api/devices/${id(dId)}/watch`, { watchOnly }),
+    turnOff: (dId: string, cancel = false) => post<{ ok: true; cancelled?: string }>(`/api/devices/${id(dId)}/shutdown`, cancel ? { cancel: true } : {}),
+    kidPc: (kidId: string) => get<KidPc>(`/api/kids/${id(kidId)}/pc`),
+    savePcRules: (kidId: string, b: PcRules) => put<unknown>(`/api/kids/${id(kidId)}/pc-rules`, b),
+    addPcApp: (kidId: string, b: { name: string; exe?: string | null; category?: PcCategory; allowed?: boolean }) => post<unknown>(`/api/kids/${id(kidId)}/pc-apps`, b),
+    movePcApps: (kidId: string, appIds: string[], to: string) => post<{ moved: number }>(`/api/kids/${id(kidId)}/pc-apps/move`, { appIds, to }),
+    allowFolder: (kidId: string, folder: string, allowed: boolean) => post<{ changed: number }>(`/api/kids/${id(kidId)}/pc-apps/folder-allow`, { folder, allowed }),
+    createFolder: (kidId: string, name: string) => post<{ id: string; folders: PcFolder[] }>(`/api/kids/${id(kidId)}/app-folders`, { name }),
+    renameFolder: (fId: string, name: string) => patch<unknown>(`/api/app-folders/${id(fId)}`, { name }),
+    deleteFolder: (fId: string) => del<unknown>(`/api/app-folders/${id(fId)}`),
+    installOnPc: (dId: string, catalogId: string) => post<unknown>(`/api/devices/${id(dId)}/install`, { catalogId }),
+    browsePc: (dId: string, path: string) => post<{ id: string }>(`/api/devices/${id(dId)}/browse`, { path }),
+    browseAnswer: (dId: string, reqId: string) => get<BrowseAnswer>(`/api/devices/${id(dId)}/browse/${id(reqId)}`),
 
     // Levels and safe browsing.
     kidSafety: (kidId: string) => get<KidSafety>(`/api/kids/${id(kidId)}/safety`),

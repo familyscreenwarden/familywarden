@@ -1,11 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApp, useLoad } from '../app';
-import type { Device, Kid, PairingCode, Platform } from '../api/types';
+import type { Device, Kid, Platform } from '../api/types';
 import { STATUS_COLOR } from '../components/charts';
 import { Card, Confirm, ErrorBox, Loading, PageHead, StaleNote } from '../components/ui';
 import { timeAgo } from '../lib/format';
+import { groupPcs } from '../lib/pc';
+import { AddPc, PcCard } from './PcSetup';
 import { EmergencyCode, PhoneApps, PhoneSetup } from './PhoneSetup';
 
 const PLATFORM: Record<Platform, string> = { windows: 'Windows PC', android: 'Android phone' };
@@ -25,7 +27,7 @@ export function DevicesPage() {
 
   return (
     <>
-      <PageHead title="Devices" sub="Windows PCs and Android phones. Each device follows the rules of one kid.">
+      <PageHead title="Devices" sub="Windows PCs and Android phones. A phone follows the rules of one kid; on a PC each kid has their own Windows account.">
         {kidList && kidList.length > 0 && !adding && (
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setAdding('phone')}>Add a phone</button>
@@ -52,7 +54,7 @@ export function DevicesPage() {
               {list.length === 0 && !adding && (
                 <Card className="first-run">
                   <p style={{ fontSize: 16 }}>No devices yet.</p>
-                  <p className="muted">Set up an Android phone with a QR code, or pair a Windows PC with a code from this console. iPhone, iPad, Mac and Chromebook are not supported.</p>
+                  <p className="muted">Set up an Android phone with a QR code, or a Windows PC with the app for Windows and a setup code from this console. iPhone, iPad, Mac and Chromebook are not supported.</p>
                   <div className="row">
                     <button type="button" className="btn btn-primary" onClick={() => setAdding('phone')}>Add a phone</button>
                     <button type="button" className="btn btn-ghost" onClick={() => setAdding(true)}>Add a PC</button>
@@ -61,7 +63,8 @@ export function DevicesPage() {
               )}
               {list.length > 0 && (
                 <div className="grid-300">
-                  {list.map((d) => <DeviceCard key={d.id} device={d} kids={kidList} onChanged={devices.reload} />)}
+                  {groupPcs(list).map((g) => <PcCard key={g.key} group={g} kids={kidList} onChanged={devices.reload} />)}
+                  {list.filter((d) => d.platform !== 'windows').map((d) => <DeviceCard key={d.id} device={d} kids={kidList} onChanged={devices.reload} />)}
                 </div>
               )}
               <PhoneApps kids={kidList} devices={list} />
@@ -153,120 +156,15 @@ function DeviceCard({ device, kids, onChanged }: { device: Device; kids: Kid[]; 
   );
 }
 
-function clock(d: Date): string {
-  const h = d.getHours();
-  return `${h % 12 === 0 ? 12 : h % 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
-}
-
 function AddDevice({ kids, devices, onClose, onPaired, start }: {
   kids: Kid[]; devices: Device[]; onClose: () => void; onPaired: () => Promise<void>; start: Platform;
 }) {
-  const { api, run } = useApp();
   const [kidId, setKidId] = useState(kids[kids.length - 1]?.id ?? '');
-  const [platform, setPlatform] = useState<Platform>(start);
-  const [busy, setBusy] = useState(false);
-  const [code, setCode] = useState<PairingCode | null>(null);
-  const [now, setNow] = useState(() => Date.now());
-  const known = useRef<Set<string>>(new Set(devices.map((d) => d.id)));
-  const kidSel = useId();
-  const kid = kids.find((k) => k.id === kidId);
-
-  useEffect(() => {
-    if (!code) return;
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, [code]);
-
-  const paired = code ? devices.find((d) => !known.current.has(d.id)) : undefined;
-  const expires = code ? new Date(code.expiresAt) : null;
-  const msLeft = expires ? expires.getTime() - now : 0;
-  const expired = Boolean(code) && msLeft <= 0;
-  const minLeft = Math.max(0, Math.ceil(msLeft / 60000));
-
-  async function getCode() {
-    if (!kidId) return;
-    setBusy(true);
-    known.current = new Set(devices.map((d) => d.id));
-    let fresh: PairingCode | null = null;
-    await run(async () => { fresh = await api.pairingCode(kidId, platform); });
-    setNow(Date.now());
-    setCode(fresh);
-    setBusy(false);
-  }
-
   return (
-    <Card title={platform === 'android' ? 'Add a phone' : 'Add a PC'} action={<button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>}>
-      {platform === 'android' && (
-        <PhoneSetup kids={kids} kidId={kidId} onKid={setKidId} devices={devices} onClose={onClose} onCheck={onPaired} />
-      )}
-      {platform === 'windows' && !code && (
-        <form className="stack-lg" onSubmit={(e) => { e.preventDefault(); void getCode(); }}>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor={kidSel}>Whose device is it?</label>
-              <select id={kidSel} className="select" value={kidId} onChange={(e) => setKidId(e.target.value)}>
-                {kids.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
-              </select>
-            </div>
-            <fieldset className="field" style={{ border: 0, padding: 0, margin: 0 }}>
-              <legend className="label" style={{ padding: 0, marginBottom: 6 }}>What kind of device?</legend>
-              <div className="row" style={{ gap: 18 }}>
-                {(['windows', 'android'] as const).map((p) => (
-                  <label key={p} className="check">
-                    <input type="radio" name="platform" value={p} checked={platform === p} onChange={() => setPlatform(p)} />
-                    {PLATFORM[p]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          </div>
-          <p className="small muted">iPhone, iPad, Mac and Chromebook are not supported.</p>
-          <div><button type="submit" className="btn btn-primary" disabled={busy || !kidId}>{busy ? 'Getting a code…' : 'Get a pairing code'}</button></div>
-        </form>
-      )}
-
-      {platform === 'windows' && code && (
-        <div className="stack-lg">
-          {paired ? (
-            <div className="banner banner-info" role="status">
-              <span className="grow"><strong>{paired.name}</strong> is paired and follows {paired.kidName}'s rules.</span>
-              <button type="button" className="btn btn-primary" onClick={onClose}>Done</button>
-            </div>
-          ) : (
-            <>
-              <div>
-                <div className="small muted">Pairing code for {kid?.name ?? 'your kid'}'s {PLATFORM[platform]}</div>
-                <div className="code" aria-label={`Pairing code: ${code.code.split('').join(' ')}`}>{code.code}</div>
-                <div className="small" role="status">
-                  {expired
-                    ? <span className="hint-error">This code has expired. Get a new one.</span>
-                    : <>Works once. Expires at {expires ? clock(expires) : ''}, in {minLeft} min.</>}
-                </div>
-              </div>
-              <ol className="steps">
-                {platform === 'windows' ? (
-                  <>
-                    <li>On the kid's PC, install the Family Screen Warden app for Windows. It is not released yet; the download will be on familyscreenwarden.com/setup when it is.</li>
-                    <li>Open the app and type this code when it asks.</li>
-                    <li>The PC shows up in the list below when it has paired.</li>
-                  </>
-                ) : (
-                  <>
-                    <li>Factory-reset the phone. This erases it, so back up what you want to keep first.</li>
-                    <li>On the first welcome screen after the reset, scan the Family Screen Warden setup QR code from familyscreenwarden.com. This sets the phone up in device-owner mode.</li>
-                    <li>Type this code when the app asks. The phone shows up in the list below when it has paired.</li>
-                  </>
-                )}
-              </ol>
-              <div className="row">
-                <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void getCode()}>{busy ? 'Getting a code…' : 'Get a new code'}</button>
-                <button type="button" className="btn btn-ghost" onClick={() => void onPaired()}>Check for the device now</button>
-                <button type="button" className="btn btn-ghost" onClick={() => setCode(null)}>Back</button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
+    <Card title={start === 'android' ? 'Add a phone' : 'Add a PC'} action={<button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>}>
+      {start === 'android'
+        ? <PhoneSetup kids={kids} kidId={kidId} onKid={setKidId} devices={devices} onClose={onClose} onCheck={onPaired} />
+        : <AddPc kids={kids} devices={devices} onClose={onClose} onCheck={onPaired} />}
     </Card>
   );
 }
