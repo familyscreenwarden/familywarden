@@ -4,7 +4,8 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import http, { type Server } from 'node:http';
 import type { Pool } from 'pg';
-import { createApp } from '../src/app';
+import { attachRemoteRelay, createApp } from '../src/app';
+import type { RemoteHub } from '../src/remote';
 import { loadConfig, type Config } from '../src/config';
 import { createPool, migrate } from '../src/db';
 import type { IpLimits } from '../src/context';
@@ -33,8 +34,12 @@ export interface Reply {
 
 export interface TestServer {
   url: string;
+  /** ws:// base of the same server, for the remote-desktop sockets. */
+  wsUrl: string;
   pool: Pool;
   config: Config;
+  /** The remote-desktop relay hub (for tests that inspect sessions). */
+  remoteHub: RemoteHub;
   /** Change the clock the rules use. */
   setNow(date: Date): void;
   /** Sign-in links the fake mailer was asked to send. */
@@ -86,17 +91,21 @@ export async function startServer(
   const server: Server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
+  const remoteHub = attachRemoteRelay(server, app);
   const port = (server.address() as AddressInfo).port;
   return {
     url: `http://127.0.0.1:${port}`,
+    wsUrl: `ws://127.0.0.1:${port}`,
     pool,
     config,
+    remoteHub,
     sent,
     notices,
     setNow(date) {
       now = date;
     },
     async close() {
+      await remoteHub.closeAll();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await pool.end();
     },

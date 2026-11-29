@@ -21,6 +21,29 @@ export interface Account {
   hasPin: boolean;
   /** The parent's display name in the family chat; null is shown as "Parent". */
   parentName: string | null;
+  /** When the parent confirmed the guardian attestation (null = not yet). Remote desktop needs this set. */
+  guardianAttestedAt?: string | null;
+}
+
+/** What starting a remote-desktop session returns. The single-use host token never reaches the browser. */
+export interface RemoteStart {
+  sessionId: string;
+  mode: 'view' | 'control';
+  viewerUrl: string;
+  deviceId: string;
+  kidId: string;
+}
+
+export interface RemoteStatus {
+  id: string;
+  deviceId: string;
+  kidId: string;
+  startedBy: string;
+  mode: 'view' | 'control';
+  state: 'starting' | 'live' | 'ended';
+  startedAt: string;
+  endedAt: string | null;
+  endedReason: string | null;
 }
 
 export interface DashKid {

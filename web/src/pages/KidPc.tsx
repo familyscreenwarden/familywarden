@@ -113,6 +113,7 @@ function PcsCard({ kidName, pcs, busy, save }: { kidName: string; pcs: Device[];
               {d.turningOff
                 ? <button type="button" className="btn btn-ghost" disabled={rowBusy} onClick={() => void save(`pc-${d.id}`, () => api.turnOff(d.id, true), 'The PC stays on.')}>Do not turn off</button>
                 : <button type="button" className="btn btn-ghost" disabled={rowBusy || d.status === 'off'} onClick={() => setOff(d)}>Turn off</button>}
+              <Link to={`/kids/${d.kidId}/pc/remote/${d.id}`} className="btn btn-ghost">Remote desktop</Link>
             </div>
           </div>
         );

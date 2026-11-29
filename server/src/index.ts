@@ -1,4 +1,4 @@
-import { createApp } from './app';
+import { attachRemoteRelay, createApp } from './app';
 import { loadConfig } from './config';
 import { createPool, migrate } from './db';
 import { lockExpiredTrials, purgeExpired } from './state';
@@ -14,6 +14,7 @@ async function main(): Promise<void> {
   const tileStore = new TileStore(config);
   const server = app.listen(config.port, () => {
     console.log(`Family Screen Warden server listening on port ${config.port} (${config.publicUrl})`);
+    console.log('Remote desktop relay attached at /api/remote (see windows/REMOTE.md).');
     if (config.devLinks) console.log('DEV_LINKS=1: sign-in links are returned in the API response. Do not use this in production.');
     if (!config.ses) console.log('Amazon SES is not configured: sign-in links are written to this log.');
     if (!config.billingEnabled) console.log('BILLING_ENABLED is off: no paywall, trials never end.');
@@ -25,6 +26,7 @@ async function main(): Promise<void> {
     } else if (!config.mapTileAttribution) console.log('MAP_TILE_ATTRIBUTION is not set: most tile sources ask for a credit on the map.');
     console.log(`Files (app versions, APKs, kids' photos, videos and photos from texts) are kept in ${config.dataDir}`);
   });
+  attachRemoteRelay(server, app);
 
   // Background check: trials that have run out become locked; old tokens are cleared.
   const housekeeping = async (): Promise<void> => {

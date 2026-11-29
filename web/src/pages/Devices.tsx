@@ -145,6 +145,7 @@ function DeviceCard({ device, kids, onChanged }: { device: Device; kids: Kid[]; 
           <button type="button" className="btn btn-ghost" onClick={() => setRenaming(true)} aria-label={`Rename ${device.name}`}>Rename</button>
           <button type="button" className="btn btn-danger" onClick={() => setConfirm(true)} aria-label={`Remove ${device.name}`}>Remove</button>
           {device.platform === 'android' && <Link to={`/kids/${device.kidId}/phone`} className="btn btn-ghost">Phone rules</Link>}
+          {device.platform === 'windows' && <Link to={`/kids/${device.kidId}/pc/remote/${device.id}`} className="btn btn-ghost">Remote desktop</Link>}
         </div>
       )}
       {!renaming && device.platform === 'android' && <EmergencyCode device={device} />}

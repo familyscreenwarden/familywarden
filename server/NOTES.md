@@ -339,3 +339,33 @@ item by item in `test/windows.test.ts`). Request and answer shapes are the earli
 
 - No real Windows PC or installer was used: the tests send what `windows/SERVER-CONTRACT.md` and the app's code
   say it sends. The GitHub workflow's publish step was not run against this server.
+
+## Remote desktop (migration 008, windows/REMOTE.md)
+
+A signed-in parent views/controls a kid's Windows PC. The server is a dumb WebSocket relay that speaks Apex RMM's
+desktop wire protocol, so Apex's desktop helper (bundled by the Windows agent in a later stage) and a reused copy of
+Apex's viewer work against it unchanged.
+
+- Relay lives in `src/remote.ts` (`RemoteHub`): a viewer socket `/api/remote/viewer/:sid` (fsw_session cookie) and a
+  host socket `/api/remote/host?session=&token=` (per-session single-use token, never the device's long-term token).
+  Attached to the HTTP server by `attachRemoteRelay()` in `src/app.ts`; the hub is shared with the parent routes.
+- Routes in `src/routes/remote.ts`: `POST /api/devices/:id/remote`, `GET /api/remote/:sid`, `POST /api/remote/:sid/end`,
+  `POST /api/remote/:sid/mode`, `POST /api/account/attest`. Everything is account-scoped (another account → 404).
+- The start instruction reaches the PC on the **existing sync answer** as `remote` (sessionId, relay url, token,
+  mode, `showIndicator:true`). `showIndicator` is always true and non-defeatable. See windows/REMOTE.md.
+- `view` mode is enforced **server-side**: the relay drops input (mouse/keyboard/file) until control is taken.
+- Guardian attestation: `accounts.guardian_attested_at`; starting a session is blocked until it is set; exposed on
+  `/api/me` as `guardianAttestedAt` and set by `POST /api/account/attest`. A matching clause is in `site/terms.html`.
+
+### Decisions / open here
+
+- **"Activity log":** Warden has no general activity-log table. Every start and end is recorded in `remote_sessions`
+  itself (started_at/ended_at/ended_reason, bytes), which is the record for remote sessions. If a unified activity
+  feed is added later, feed it from this table.
+- **Concurrency:** at most 3 live sessions per account (`MAX_SESSIONS_PER_ACCOUNT`); a session's helper has ~90 s to
+  join and a session is capped at 2 h.
+- **Not verified here:** no real Windows helper or PC. The relay + protocol were tested end-to-end against a Node
+  stub helper (`test/stub-helper.mjs`) that streams solid-fill + one real JPEG tile per frame — this exercises the
+  size/frame/ack/opt handshake and both directions, but **not** real H.264, clipboard/file transfer or input
+  injection, which need a real Apex helper build and a Windows PC.
+- WebRTC: Apex's direct path is left off; the viewer advertises relay-only, so all frames go through the server.

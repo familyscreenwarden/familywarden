@@ -14,7 +14,9 @@ import { levelRoutes } from './routes/levels';
 import { parentRoutes } from './routes/parent';
 import { pcRoutes } from './routes/pc';
 import { apkUpload, phoneRoutes } from './routes/phone';
+import { remoteRoutes } from './routes/remote';
 import { latestReleaseRoute, latestWindowsReleaseRoute, publishRelease, publishWindowsRelease } from './releases';
+import { RemoteHub } from './remote';
 import { StripeClient } from './stripe';
 
 export interface AppOptions {
@@ -51,7 +53,12 @@ export function createApp(options: AppOptions): express.Express {
     fetchImpl: options.fetchImpl ?? fetch,
   };
 
+  // The remote-desktop relay (windows/REMOTE.md). Its two WebSockets are attached to the HTTP server by
+  // attachRemoteRelay(); the hub is kept here so the parent routes and the relay share one session store.
+  const remoteHub = new RemoteHub(ctx);
+
   const app = express();
+  app.locals.remoteHub = remoteHub;
   app.disable('x-powered-by');
   app.set('etag', false);
   if (config.trustProxy > 0) app.set('trust proxy', config.trustProxy);
@@ -122,7 +129,7 @@ export function createApp(options: AppOptions): express.Express {
 
   // Uploads whose body is a file (a photo from a phone's texts, a kid's photo or video, an APK from a parent):
   // before the JSON parser.
-  const compat = compatRoutes(ctx);
+  const compat = compatRoutes(ctx, remoteHub);
   app.post('/api/android/text-media/:msgId/:mediaId', compat.textMediaUpload);
   app.post('/api/android/media', compat.mediaUpload);
   app.post('/api/apks/upload', requireAccount(ctx), requireUnlocked, apkUpload(ctx));
@@ -146,7 +153,7 @@ export function createApp(options: AppOptions): express.Express {
   // Everything below needs a signed-in parent. Billing stays open to locked accounts; the rest answers 402.
   app.use('/api', requireAccount(ctx));
   app.use('/api', billingRoutes(ctx));
-  app.use('/api', requireUnlocked, parentRoutes(ctx), phoneRoutes(ctx), pcRoutes(ctx), compat.mediaParent, levelRoutes(ctx), compat.locationParent);
+  app.use('/api', requireUnlocked, parentRoutes(ctx), phoneRoutes(ctx), pcRoutes(ctx), remoteRoutes(ctx, remoteHub), compat.mediaParent, levelRoutes(ctx), compat.locationParent);
 
   app.use('/api', (_req: Request, _res: Response) => {
     throw new HttpError(404, 'That address does not exist.');
@@ -220,4 +227,11 @@ export function createApp(options: AppOptions): express.Express {
   });
 
   return app;
+}
+
+/** Attaches the remote-desktop relay's WebSockets to the running HTTP server. Call once, after app.listen(). */
+export function attachRemoteRelay(server: import('node:http').Server, app: express.Express): RemoteHub {
+  const hub = app.locals.remoteHub as RemoteHub;
+  hub.attach(server);
+  return hub;
 }

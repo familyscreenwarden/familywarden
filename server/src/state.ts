@@ -21,6 +21,7 @@ export interface AccountRow {
   pin_locked_until: Date | null;
   paused_all: boolean;
   parent_name: string | null;
+  guardian_attested_at: Date | null;
   created_at: Date;
 }
 
@@ -192,6 +193,8 @@ export function accountJson(a: AccountRow, now: Date, billingEnabled = true): Re
     hasPin: a.parent_pin_hash !== null,
     // The parent's display name in the family chat; null is shown as "Parent".
     parentName: a.parent_name,
+    // When the parent confirmed the guardian attestation (null = not yet). Remote desktop is blocked until set.
+    guardianAttestedAt: a.guardian_attested_at ? a.guardian_attested_at.toISOString() : null,
   };
 }
 

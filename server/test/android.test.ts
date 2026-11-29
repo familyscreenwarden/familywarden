@@ -1502,7 +1502,7 @@ describe('the paywall switch (BILLING_ENABLED off, the default)', () => {
     assert.equal(me.body.billingEnabled, false);
     assert.equal(me.body.account.plan, 'trial');
     // The account's own keys did not change.
-    assert.deepEqual(Object.keys(me.body.account).sort(), ['email', 'hasPin', 'id', 'parentName', 'pausedAll', 'plan', 'timezone', 'trialDaysLeft', 'trialEndsAt']);
+    assert.deepEqual(Object.keys(me.body.account).sort(), ['email', 'guardianAttestedAt', 'hasPin', 'id', 'parentName', 'pausedAll', 'plan', 'timezone', 'trialDaysLeft', 'trialEndsAt']);
 
     // No 402 anywhere, reading or changing.
     for (const p of ['/api/dashboard', '/api/kids', `/api/kids/${kid}`, '/api/devices', '/api/requests', '/api/reports', '/api/chore-approvals', '/api/chat', '/api/apks']) {

@@ -99,7 +99,7 @@ describe('sign-in by email link', () => {
     assert.equal(account.pausedAll, false);
     assert.equal(account.hasPin, false);
     assert.ok(Math.abs(new Date(account.trialEndsAt).getTime() - (Date.now() + 30 * 86400000)) < 60000);
-    assert.deepEqual(Object.keys(account).sort(), ['email', 'hasPin', 'id', 'parentName', 'pausedAll', 'plan', 'timezone', 'trialDaysLeft', 'trialEndsAt']);
+    assert.deepEqual(Object.keys(account).sort(), ['email', 'guardianAttestedAt', 'hasPin', 'id', 'parentName', 'pausedAll', 'plan', 'timezone', 'trialDaysLeft', 'trialEndsAt']);
   });
 
   it('stores only hashes of the link token and the session cookie', async () => {
