@@ -114,7 +114,10 @@ export function PhoneSetup({ kids, kidId, onKid, devices, onClose, onCheck }: {
         {error && <div id={ids.err} className="hint-error" role="alert">{error}</div>}
         <div className="banner banner-warn small">Full setup needs a factory reset, which erases everything on the phone. Back up what you want to keep first. Android 9 or newer.</div>
         <div><button type="submit" className="btn btn-primary" disabled={busy || !kidId}>{busy ? 'Making the QR code…' : 'Make the setup QR code'}</button></div>
-        <p className="small muted">The phone will download version {app.data.latest.version} of the app.</p>
+        <p className="small muted">
+          The phone will download version {app.data.latest.version} of the app by itself.
+          {' '}<a href="/api/android/download">Download the app file (APK)</a> if you want to install it by hand.
+        </p>
       </form>
     );
   }
@@ -163,6 +166,7 @@ export function PhoneSetup({ kids, kidId, onKid, devices, onClose, onCheck }: {
         <button type="button" className="btn btn-ghost" onClick={() => void onCheck()}>Check for the phone now</button>
         <button type="button" className="btn btn-ghost" onClick={() => setQuick((q) => !q)}>{quick ? 'Show the full setup code' : 'Just trying it out? Quick install'}</button>
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void make()}>{busy ? 'Making…' : 'Make a new code'}</button>
+        <a className="btn btn-ghost" href="/api/android/download">Download the app (version {app.data.latest.version})</a>
         <button type="button" className="btn btn-ghost" onClick={() => setQr(null)}>Back</button>
       </div>
     </div>

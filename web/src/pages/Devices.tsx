@@ -246,7 +246,7 @@ function AddDevice({ kids, devices, onClose, onPaired, start }: {
               <ol className="steps">
                 {platform === 'windows' ? (
                   <>
-                    <li>On the kid's PC, install the Family Screen Warden app for Windows from familyscreenwarden.com.</li>
+                    <li>On the kid's PC, install the Family Screen Warden app for Windows. It is not released yet; the download will be on familyscreenwarden.com/setup when it is.</li>
                     <li>Open the app and type this code when it asks.</li>
                     <li>The PC shows up in the list below when it has paired.</li>
                   </>
